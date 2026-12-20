@@ -50,7 +50,10 @@ function App({ account, onLogout }) {
   const [cardCount, setCardCount] = useState(5);
   const [quiz, setQuiz] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
-  const [quizScore, setQuizScore] = useState(null);
+  const [quizCount, setQuizCount] = useState(5);
+  const [submission, setSubmission] = useState(null);
+  // A late response must only grade the exact answers that were submitted.
+  const quizScore = submission?.answers === quizAnswers ? submission.result : null;
   const skipConversationHydration = useRef(false);
   const messagesContainerRef = useRef(null);
 
@@ -90,7 +93,7 @@ function App({ account, onLogout }) {
     } else if (asset.asset_type === "quiz") {
       setQuiz(asset.payload);
       setQuizAnswers({});
-      setQuizScore(null);
+      setSubmission(null);
       setTab("quiz");
     }
   }
@@ -210,7 +213,7 @@ function App({ account, onLogout }) {
     setSavedAssetId(null);
     setQuiz(null);
     setQuizAnswers({});
-    setQuizScore(null);
+    setSubmission(null);
     setQuestion("");
   }, [selectedId]);
 
@@ -378,14 +381,21 @@ function App({ account, onLogout }) {
   }
 
   async function runQuiz() {
-    setBusy(true); setError(""); setQuizScore(null);
-    try { setQuiz(await generateQuiz(selected.id, cardCount)); setQuizAnswers({}); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    setBusy(true); setError(""); setSubmission(null);
+    try { setQuiz(await generateQuiz(selected.id, quizCount)); setQuizAnswers({}); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
   async function submitQuiz(event) {
     event.preventDefault();
     setBusy(true); setError("");
-    try { setQuizScore(await scoreQuiz(selected.id, quiz, quizAnswers)); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try {
+      const result = await scoreQuiz(selected.id, quiz, quizAnswers);
+      setSubmission({ answers: quizAnswers, result });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -475,7 +485,14 @@ function App({ account, onLogout }) {
               )}
               {tab === "summary" && <div className="tool-panel"><div className="tool-title"><WandSparkles size={22} /><div><h2>Document summary</h2><p>Generate a guide from up to 20 passages sampled across your PDF.</p></div></div><button className="primary-button" onClick={runSummary} disabled={busy || uploading}>{busy ? "Analyzing..." : "Generate summary"}</button>{assetHistory("summary").length > 0 && <div className="asset-history"><strong>Saved summaries</strong>{assetHistory("summary").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Summary — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}{summary && <div className="result"><h2>{summary.title}</h2><p>{summary.summary}</p><h3>Key topics</h3><ul>{summary.key_topics.map((item) => <li key={item}>{item}</li>)}</ul><h3>Study tips</h3><ul>{summary.study_tips.map((item) => <li key={item}>{item}</li>)}</ul></div>}</div>}
               {tab === "flashcards" && <div className="tool-panel"><div className="tool-title"><Sparkles size={22} /><div><h2>Flashcards</h2><p>Practice concepts from up to 20 passages sampled across your PDF.</p></div></div><div className="control-row"><label>Cards <select value={cardCount} onChange={(event) => setCardCount(Number(event.target.value))}>{[3, 5, 8, 10, 15].map((count) => <option key={count}>{count}</option>)}</select></label><button className="primary-button" onClick={runFlashcards} disabled={busy || uploading}>{busy ? "Creating..." : "Generate cards"}</button></div>{assetHistory("flashcards").length > 0 && <div className="asset-history"><strong>Saved flashcard sets</strong>{assetHistory("flashcards").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Flashcards — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}<div className="cards">{flashcards.map((card, index) => <article className="card" key={index}><span className={`difficulty ${card.difficulty}`}>{card.difficulty}</span><h3>{card.question}</h3><div className="answer">{card.answer}</div></article>)}</div></div>}
-              {tab === "quiz" && <div className="tool-panel"><div className="tool-title"><ClipboardCheck size={22} /><div><h2>Quiz</h2><p>Test yourself on up to 20 passages sampled across your PDF.</p></div></div><button className="primary-button" onClick={runQuiz} disabled={busy || uploading}>{busy ? "Creating..." : quiz ? "Generate another quiz" : "Generate quiz"}</button>{assetHistory("quiz").length > 0 && <div className="asset-history"><strong>Saved quizzes</strong>{assetHistory("quiz").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Quiz — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}{quiz && <form onSubmit={submitQuiz}><div className="quiz-list">{quiz.questions.map((item, index) => <article className="result quiz-question" key={index}><span className={`difficulty ${item.difficulty}`}>{item.difficulty} · {item.question_type.replace("_", " ")}</span><h3>{index + 1}. {item.question}</h3>{item.question_type === "multiple_choice" ? item.options.map((option) => <label className="quiz-option" key={option}><input type="radio" name={`question-${index}`} value={option} checked={quizAnswers[index] === option} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} /> {option}</label>) : <input className="short-answer" value={quizAnswers[index] || ""} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} placeholder="Your answer" />}<small>Source pages: {item.source_pages.join(", ")}</small></article>)}</div><button className="primary-button" type="submit" disabled={busy}>{busy ? "Scoring..." : "Submit quiz"}</button>{quizScore && <div className="result"><h2>Score: {quizScore.score}/{quizScore.total}</h2><p>{quizScore.percentage}% correct</p></div>}</form>}</div>}
+              {tab === "quiz" && <div className="tool-panel"><div className="tool-title"><ClipboardCheck size={22} /><div><h2>Quiz</h2><p>Test yourself on up to 20 passages sampled across your PDF.</p></div></div>
+                <div className="control-row">
+                  <label>Questions <select value={quizCount} onChange={(event) => setQuizCount(Number(event.target.value))}>
+                    {[3, 5, 8, 10, 15].map((count) => <option key={count}>{count}</option>)}
+                  </select></label>
+                  <button className="primary-button" onClick={runQuiz} disabled={busy || uploading}>{busy ? "Creating..." : quiz ? "Generate another quiz" : "Generate quiz"}</button>
+                </div>
+                {assetHistory("quiz").length > 0 && <div className="asset-history"><strong>Saved quizzes</strong>{assetHistory("quiz").map((asset) => <button className={asset.id === savedAssetId ? "asset-item active" : "asset-item"} key={asset.id} onClick={() => openSavedAsset(asset)}>Quiz — {asset.document_name} v{asset.version_number}<small>{new Date(asset.created_at).toLocaleString()}</small></button>)}</div>}{quiz && <form onSubmit={submitQuiz}><div className="quiz-list">{quiz.questions.map((item, index) => <article className="result quiz-question" key={index}><span className={`difficulty ${item.difficulty}`}>{item.difficulty} · {item.question_type.replace("_", " ")}</span><h3>{index + 1}. {item.question}</h3>{item.question_type === "multiple_choice" ? item.options.map((option) => <label className="quiz-option" key={option}><input type="radio" name={`question-${index}`} value={option} checked={quizAnswers[index] === option} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} /> {option}</label>) : <input className="short-answer" value={quizAnswers[index] || ""} onChange={(event) => setQuizAnswers({ ...quizAnswers, [index]: event.target.value })} placeholder="Your answer" />}<small>Source pages: {item.source_pages.join(", ")}</small></article>)}</div><button className="primary-button" type="submit" disabled={busy}>{busy ? "Scoring..." : "Submit quiz"}</button>{quizScore && <div className="result"><h2>Score: {quizScore.score}/{quizScore.total}</h2><p>{quizScore.percentage}% correct</p></div>}</form>}</div>}
             </>}
         </section>
         {selected && pdfOpen && tab !== "quiz" && <section className="pdf-section" aria-label="PDF viewer"><div className="resize-handle resize-handle-pdf" onPointerDown={(event) => startResizing(event, "pdf")} role="separator" aria-label="Resize PDF panel" /><aside className="pdf-side-panel" style={{ width: `${pdfWidth}vw` }}><div className="pdf-side-header"><div><strong>Document</strong><span>{selected.filename} · Version {selected.version_number}</span></div><button className="pdf-close" onClick={() => setPdfOpen(false)} aria-label="Close PDF">×</button></div>{pdfError ? <div className="pdf-missing"><Eye size={28} /><h3>PDF preview unavailable</h3><p>{pdfError}</p><label className="primary-button"><Upload size={15} /> Re-upload PDF<input type="file" accept="application/pdf" onChange={handleUpload} disabled={busy || uploading} hidden /></label></div> : <iframe className="pdf-viewer" title={`Preview of ${selected.filename}`} src={documentFileUrl(selected.id)} />}</aside></section>}

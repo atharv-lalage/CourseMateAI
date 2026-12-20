@@ -95,9 +95,22 @@ def run():
         page.locator(".control-row select").select_option("3")
         generate("Flashcards", "Generate cards", ".cards .card")
         expect(page.locator(".cards .card")).to_have_count(3)
+        button("Quiz").click()
+        questions = page.get_by_role("combobox", name="Questions")
+        expect(questions).to_have_value("5")
+        questions.select_option("3")
         generate("Quiz", "Generate quiz", ".quiz-question")
         button("Submit quiz").click()
-        expect(page.get_by_text("Score:", exact=False)).to_be_visible()
+        score = page.get_by_text("Score:", exact=False)
+        expect(score).to_be_visible()
+        first_answer = page.locator(".quiz-question input").first
+        if first_answer.get_attribute("type") == "radio":
+            first_answer.check()
+        else:
+            first_answer.fill("Dispersion")
+        expect(score).to_be_hidden()
+        button("Submit quiz").click()
+        expect(score).to_be_visible()
         page.set_viewport_size({"width": 360, "height": 800})
         check_width()
         button("Sign out").click()
