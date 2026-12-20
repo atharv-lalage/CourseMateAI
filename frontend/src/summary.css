@@ -1,0 +1,132 @@
+/* Summary adapts to the available reading width, including a split PDF view. */
+.workspace .summary-panel { margin-top: 20px; overflow-wrap: anywhere; }
+.summary-start, .summary-guide {
+  background: white;
+  border: 1px solid #bdcdd0;
+  border-radius: 20px;
+  box-shadow: 0 4px 0 #14213d0d;
+  overflow: hidden;
+}
+.summary-start {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: clamp(28px, 6cqw, 70px);
+}
+.summary-start img { width: 34%; max-width: 280px; }
+.summary-start .eyebrow { color: #255d84; }
+.summary-start h2 { margin: 16px 0 12px; font-size: clamp(27px, 4cqw, 38px); }
+.summary-start p { max-width: 410px; font-size: 16px; line-height: 1.6; color: var(--muted); }
+.summary-start .primary-button { margin: 26px 0 14px; min-height: 48px; }
+.summary-start small, .summary-note { display: block; color: var(--muted); font-size: 13px; }
+.summary-toolbar, .summary-toolbar h2, .summary-actions, .summary-history summary, .summary-level, .summary-body h4 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.summary-toolbar {
+  position: relative;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.summary-toolbar h2 { font-size: 22px; }
+.summary-actions { flex-wrap: wrap; }
+.summary-actions > button, .summary-history summary {
+  min-height: 44px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.summary-history summary, .summary-actions > button:not(.primary-button) {
+  border: 1px solid #bac9ce;
+  background: white;
+  cursor: pointer;
+}
+.summary-actions > button:not(.primary-button):hover, .summary-history summary:hover { background: #f4f8fa; }
+.summary-history summary { list-style: none; }
+.summary-history summary::-webkit-details-marker { display: none; }
+.summary-history[open] summary svg:last-child { transform: rotate(180deg); }
+.summary-history > div {
+  position: absolute;
+  right: 0;
+  z-index: 1;
+  width: min(100%, 410px);
+  top: calc(100% + 6px);
+  padding: 6px;
+  max-height: min(45dvh, 320px);
+  overflow: auto;
+  background: white;
+  border: 1px solid #afbdc5;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px #14213d26;
+}
+.summary-history button { display: grid; width: 100%; text-align: left; padding: 12px; gap: 4px; }
+.summary-history button:hover { background: var(--paper); }
+.summary-history button[aria-pressed=true] { background: #fff4c5; }
+.summary-history small { font-weight: 400; color: var(--muted); }
+.summary-guide { --inset: clamp(20px, 4cqw, 44px); }
+.summary-guide header { padding: 26px var(--inset); background: #fff3ba; border-bottom: 1px solid #ead88a; }
+.summary-level { gap: 6px; text-transform: capitalize; font-weight: 700; font-size: 13px; }
+.summary-guide h3 { margin-top: 10px; font-size: clamp(24px, 3.5cqw, 34px); text-wrap: pretty; }
+.summary-body { padding: 0 var(--inset); }
+.summary-body section { padding: 26px 0; }
+.summary-body section + section { border-top: 1px solid var(--edge); }
+.summary-body h4 { margin: 0 0 14px; font: 700 19px "Space Grotesk", Arial, sans-serif; letter-spacing: -.025em; }
+.summary-body h4 svg { color: #285f88; }
+.summary-body p { color: #28394f; max-width: 76ch; white-space: pre-line; line-height: 1.75; font-size: 16px; }
+.summary-body ul, .summary-body ol { display: flex; gap: 9px; padding: 0; margin: 0; list-style: none; }
+.summary-body ul { flex-wrap: wrap; }
+.summary-body ul li {
+  background: #edf5fb;
+  color: #214d72;
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid #d0e4f2;
+  border-radius: 10px;
+  padding: 7px 12px;
+  max-width: 100%;
+}
+.summary-body ol { flex-direction: column; counter-reset: tip; gap: 14px; }
+.summary-body ol li { display: flex; gap: 12px; line-height: 1.65; color: #28394f; }
+.summary-body ol li::before {
+  counter-increment: tip;
+  content: counter(tip);
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+  background: var(--yellow);
+  color: var(--ink);
+}
+.summary-note { margin: 16px 4px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .summary-spinner { animation: summary-spin 1s linear infinite; }
+  @keyframes summary-spin { to { transform: rotate(1turn); } }
+}
+@container (max-width: 620px) {
+  .workspace .summary-panel { margin-top: 14px; }
+  .summary-start { flex-direction: column-reverse; text-align: center; padding: 24px 16px; gap: 16px; }
+  .summary-start img { width: 144px; }
+  .summary-start .eyebrow { display: none; }
+  .summary-start h2 { margin-top: 0; }
+  .summary-start p, .summary-body p { font-size: 15px; }
+  .summary-start .primary-button { width: 100%; margin: 20px 0 12px; }
+  .summary-toolbar h2 { display: none; }
+  .summary-actions { width: 100%; gap: 6px; }
+  .summary-actions > button, .summary-history summary { font-size: 13px; gap: 5px; padding: 8px 10px; }
+  .summary-actions .primary-button { margin-left: auto; }
+  .summary-guide { --inset: 18px; }
+  .summary-body section { padding: 20px 0; }
+  .summary-guide header { padding-block: 20px; }
+}
+@container (max-width: 365px) {
+  .summary-history summary svg:first-child, .summary-actions .primary-button svg { display: none; }
+  .summary-actions > button, .summary-history summary { padding-inline: 7px; gap: 4px; font-size: 12px; }
+  .summary-guide h3 { font-size: 22px; }
+}
