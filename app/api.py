@@ -165,7 +165,11 @@ def _generation_inputs(version_id: str) -> tuple[GeminiClient, list[str]]:
 
 @app.get("/api/health")
 def health() -> dict[str, str | bool]:
-    return {"status": "ok", "email_recovery": bool(settings.resend_key and settings.email_from)}
+    return {
+        "status": "ok",
+        "email_recovery": bool(settings.resend_key and settings.email_from),
+        "invite_required": settings.require_invite,
+    }
 
 
 @app.post("/api/conversations", status_code=201)

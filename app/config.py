@@ -23,6 +23,7 @@ def database_url_from_env() -> str:
 class Settings:
     resend_key: str = os.getenv("RESEND_API_KEY", "")
     email_from: str = os.getenv("EMAIL_FROM", "")
+    require_invite: bool = os.getenv("REQUIRE_INVITE", "false").strip().lower() in {"1", "true", "yes", "on"}
     invite_code: str = os.getenv("INVITE_CODE", "")
     max_chunks: int = int(os.getenv("MAX_CHUNKS", "150"))
     gemini_api_key: Optional[str] = os.getenv("GEMINI_API_KEY")

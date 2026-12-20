@@ -1,7 +1,7 @@
 """Opt-in localhost smoke test. Use only with a disposable test database.
 
 Runs real indexing, chat and study tools against the configured model.
-Run python -m tests.browser_smoke with E2E_INVITE set to the test server invite.
+Run python -m tests.browser_smoke with open registration enabled.
 """
 import os
 import secrets
@@ -25,7 +25,6 @@ def sample_pdf():
 
 
 def run():
-    invite = os.environ["E2E_INVITE"]
     origin = "http://127.0.0.1:18086"
     email = f"{uuid4().hex}@example.invalid"
     password = secrets.token_urlsafe(24)
@@ -60,9 +59,9 @@ def run():
             report(tab)
 
         page.goto(origin, wait_until="domcontentloaded")
-        page.get_by_text("Have an invitation? Create an account").click()
+        page.get_by_text("Create an account").click()
         credentials()
-        page.locator('[name=invite]').fill(invite)
+        expect(page.locator('[name=invite]')).to_have_count(0)
         check_width()
         button("Create account").click()
         page.locator(".welcome").wait_for()

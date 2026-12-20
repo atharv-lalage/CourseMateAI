@@ -33,7 +33,8 @@ def database(monkeypatch):
     factory = sessionmaker(engine, expire_on_commit=False, autoflush=False)
     for module in (api, auth):
         monkeypatch.setattr(module, "SessionLocal", factory)
-    monkeypatch.setattr(auth, "settings", replace(auth.settings, invite_code=INVITE, resend_key="", email_from=""))
+    monkeypatch.setattr(auth, "settings", replace(auth.settings, require_invite=False, invite_code=INVITE, resend_key="", email_from=""))
+    monkeypatch.setattr(api, "settings", auth.settings)
     monkeypatch.setattr(auth, "limits", auth.Limits())
     class Embeddings:
         def embed_documents(self, chunks):
@@ -49,7 +50,7 @@ def client():
 
 def register(browser, name):
     response = browser.post("/api/auth/register", json={
-        "email": name + "@example.org", "password": PASSWORD, "invite": INVITE,
+        "email": name + "@example.org", "password": PASSWORD,
     })
     assert response.status_code == 201, response.text
     return response
@@ -61,7 +62,6 @@ def test_account_lifecycle(database):
     assert a.get("/api/health").status_code == 200
     assert TestClient(api.app).post("/api/auth/login").status_code == 403
     credentials = {"email": "a@example.org", "password": PASSWORD}
-    assert a.post("/api/auth/register", json={**credentials, "invite": "bad"}).status_code == 403
     response = register(a, "a")
     assert all(flag in response.headers["set-cookie"] for flag in ("Secure", "HttpOnly", "SameSite=strict"))
     token = a.cookies["__Host-coursemate"]
@@ -215,7 +215,7 @@ def test_mail_challenges_reset_and_session_revocation(database, monkeypatch):
     monkeypatch.setattr(auth, "settings", replace(auth.settings, resend_key="test", email_from="host@example.org"))
     monkeypatch.setattr(auth, "send_email", lambda email, code, purpose: mailbox.update({purpose: code}))
     credentials = {"email": "user@example.org", "password": PASSWORD}
-    registration = {**credentials, "invite": INVITE}
+    registration = credentials
     assert a.post("/api/auth/register", json=registration).status_code == 202
     assert a.get("/api/auth/me").status_code == 401
     assert a.post("/api/auth/register", json={**registration, "code": "wrong"}).status_code == 400
@@ -230,3 +230,26 @@ def test_mail_challenges_reset_and_session_revocation(database, monkeypatch):
     assert a.get("/api/auth/me").status_code == 401
     assert b.post("/api/auth/login", json=credentials).status_code == 401
     assert b.post("/api/auth/login", json={**credentials, "password": password}).status_code == 200
+
+
+@pytest.mark.parametrize("password", ["abcd1234", "abcdefgh", "12345678", "abc#123!"])
+def test_open_registration_without_token(database, password):
+    a = client()
+    assert a.get("/api/health").json()["invite_required"] is False
+    data = {"email": "new@example.org", "password": password}
+    assert a.post("/api/auth/register", json={**data, "password": password[:7]}).status_code == 422
+    assert a.post("/api/auth/register", json=data).status_code == 201
+    assert a.post("/api/auth/logout").status_code == 204
+    assert a.post("/api/auth/login", json=data).status_code == 200
+
+
+def test_invite_can_be_required_later(database, monkeypatch):
+    a = client()
+    config = replace(auth.settings, require_invite=True)
+    for module in (api, auth):
+        monkeypatch.setattr(module, "settings", config)
+    assert a.get("/api/health").json()["invite_required"] is True
+    data = {"email": "invited@example.org", "password": PASSWORD}
+    assert a.post("/api/auth/register", json=data).status_code == 403
+    assert a.post("/api/auth/register", json={**data, "invite": "wrong"}).status_code == 403
+    assert a.post("/api/auth/register", json={**data, "invite": INVITE}).status_code == 201

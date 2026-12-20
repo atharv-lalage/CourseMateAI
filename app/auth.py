@@ -1,4 +1,4 @@
-"""Invite-only accounts and revocable, single-device sessions."""
+"""Accounts with optional invitations and revocable, single-device sessions."""
 import hashlib
 import logging
 import secrets
@@ -39,11 +39,11 @@ class EmailAddress(BaseModel):
 
 class Credentials(EmailAddress):
     code: SecretStr | None = Field(default=None, max_length=64)
-    password: SecretStr = Field(min_length=15, max_length=128)
+    password: SecretStr = Field(min_length=8, max_length=128)
 
 
 class Registration(Credentials):
-    invite: SecretStr = Field(max_length=256)
+    invite: SecretStr | None = Field(default=None, max_length=256)
 
 
 def cookie_name(request: Request) -> str:
@@ -78,8 +78,10 @@ def start_session(db, user, request, response):
 @router.post("/register", status_code=201)
 def register(data: Registration, request: Request, response: Response):
     invite = settings.invite_code
-    if len(invite.strip()) < 24 or not secrets.compare_digest(
-        invite.encode(), data.invite.get_secret_value().encode()
+    if settings.require_invite and (
+        len(invite.strip()) < 24
+        or not data.invite
+        or not secrets.compare_digest(invite.encode(), data.invite.get_secret_value().encode())
     ):
         raise HTTPException(403, "A valid invitation is required.")
     email = data.email.lower()

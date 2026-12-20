@@ -11,6 +11,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: REQUIRE_INVITE
+        value: "false"
       - key: INVITE_CODE
         generateValue: true
       - key: MAX_FILE_SIZE_MB

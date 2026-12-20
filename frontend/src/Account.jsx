@@ -4,6 +4,7 @@ import { request } from "./api";
 
 export default function Account() {
   const [account, setAccount] = useState(undefined);
+  const [inviteRequired, setInviteRequired] = useState(false);
   const [canRecover, setCanRecover] = useState(false);
   const [mode, setMode] = useState("login");
   const [challenge, setChallenge] = useState(false);
@@ -33,7 +34,10 @@ export default function Account() {
     window.addEventListener("session-ended", clearSession);
     window.addEventListener("storage", sync);
     request("/health").then((res) => res.json()).then((body) => {
-      if (active) setCanRecover(Boolean(body.email_recovery));
+      if (active) {
+        setCanRecover(Boolean(body.email_recovery));
+        setInviteRequired(Boolean(body.invite_required));
+      }
     }).catch(() => {});
     request("/auth/me").then((r) => r.json()).then((user) => {
       if (active) setAccount(user);
@@ -99,20 +103,20 @@ export default function Account() {
       {account === undefined ? <p role="status">Checking your session…</p> :
         <form onSubmit={submit} key={mode}>
           <h1>{recovery ? "Reset your password" : register ? "Create your account" : "Welcome back"}</h1>
-          <p>{recovery ? "Use the verified email on your account." : register ? "Use the invitation from your workspace host." : "Sign in to open your notes and study materials."}</p>
+          <p>{recovery ? "Use the verified email on your account." : register ? (inviteRequired ? "Enter your invitation token to join." : "No token required for now. As our community grows, we’ll ask new users for an invitation token.") : "Sign in to open your notes and study materials."}</p>
           <label>Email<input type="email" readOnly={challenge} name="email" autoComplete="username" required maxLength={254} /></label>
           {notice && <p role="status">{notice}</p>}
           {challenge && <label>Verification code<input autoComplete="one-time-code" name="code" required maxLength={64} /></label>}
-          {(!recovery || challenge) && <label key="password">{recovery ? "New password (15 or more characters)" : "Password"}<input type="password" name="password" autoComplete={register || recovery ? "new-password" : "current-password"} minLength={15} maxLength={128} required /></label>}
+          {(!recovery || challenge) && <label key="password">{recovery ? "New password (at least 8 characters)" : "Password"}<input type="password" name="password" autoComplete={register || recovery ? "new-password" : "current-password"} minLength={8} maxLength={128} required /></label>}
           {register && <>
-            <small>Use at least 15 characters. A passphrase works well.</small>
-            <label>Invitation code<input type="password" autoComplete="off" name="invite" required maxLength={256} /></label>
+            <small>Use at least 8 characters. Letters, numbers and symbols are welcome.</small>
+            {inviteRequired && <label>Invitation token<input type="password" autoComplete="off" name="invite" required maxLength={256} /></label>}
           </>}
           {error && <div className="error" role="alert">{error}</div>}
           <button className="primary-button" disabled={busy}>{busy ? "Please wait…" : recovery ? (challenge ? "Reset password" : "Send reset code") : challenge ? "Verify email" : register ? "Create account" : "Sign in"}</button>
           <button type="button" className="account-switch" disabled={busy}
             onClick={() => switchMode(register || recovery || challenge ? "login" : "register")}>
-            {register || recovery || challenge ? "Back to sign in" : "Have an invitation? Create an account"}
+            {register || recovery || challenge ? "Back to sign in" : "Create an account"}
           </button>
           {canRecover && mode === "login" && !challenge && <button type="button" className="account-switch" disabled={busy}
             onClick={() => switchMode("forgot")}>Forgot password?</button>}

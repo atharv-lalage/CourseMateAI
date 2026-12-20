@@ -44,7 +44,7 @@ source attribution.
 - Per-document and per-conversation deletion.
 - Configuration through environment variables and Docker Compose.
 
-- Invite-only accounts with private documents, conversations and study materials.
+- Open registration and optional invitations with private documents, conversations and study materials.
 
 ### Out of scope
 

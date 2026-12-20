@@ -127,8 +127,8 @@ learning assets.
 ### Run the full stack
 
 See [the free deployment guide](docs/free-deployment.md) for Render and Neon.
-For a new local install, set `INVITE_CODE` in .env to a private random value of
-at least 24 characters. A blank value disables registration. Back up existing
+Signup is open by default. Set `REQUIRE_INVITE=true` and supply a private
+`INVITE_CODE` of at least 24 characters to restrict signup later. Back up existing
 data before upgrading. Older unclaimed documents remain hidden.
 
 ```bash
@@ -139,7 +139,7 @@ Before the first run, create `.env` from `.env.example` and set your
 `GEMINI_API_KEY`. Once configured, the command above builds and starts the
 frontend, API, and PostgreSQL database together.
 
-Open the workspace at [localhost:5173](http://localhost:5173), choose **Create an account**, enter the invitation code and upload a
+Open the workspace at [localhost:5173](http://localhost:5173), choose **Create an account**, register with email and a password of at least 8 characters, then upload a
 text-based PDF and start studying. API health is available at
 [localhost:8000/api/health](http://localhost:8000/api/health).
 
@@ -240,7 +240,7 @@ npm run build
 
 ## ⚠️ Project scope
 
-CourseMate AI supports private, invite-only accounts. Each login replaces the
+CourseMate AI supports private accounts with open signup. Each login replaces the
 previous session. Optional email verification and recovery use Resend. OCR, sharing and production
 monitoring are outside the current scope. Keep API keys in `.env`, never commit secrets, and verify any
 generated answer against its cited PDF page.

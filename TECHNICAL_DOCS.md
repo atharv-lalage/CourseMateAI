@@ -348,7 +348,8 @@ Configuration is centralized in `app/config.py` and loaded from `.env`:
 | `CHUNK_OVERLAP` | `200` | Chunk overlap |
 | `MAX_FILE_SIZE_MB` | `5` | Upload limit |
 | `MAX_CHUNKS` | `150` | Maximum chunks per upload |
-| `INVITE_CODE` | empty | Private registration code |
+| `REQUIRE_INVITE` | false | Require an invitation for new accounts |
+| `INVITE_CODE` | empty | Used only when invitations are required |
 | `RESEND_API_KEY`, `EMAIL_FROM` | empty | Enable email verification and recovery together |
 | `MAX_RETRIES` | `3` | Transient Gemini retry limit |
 | `DATABASE_URL` | `postgresql+psycopg://coursemate_ai:coursemate_ai@localhost:5432/coursemate_ai` | Database connection |
