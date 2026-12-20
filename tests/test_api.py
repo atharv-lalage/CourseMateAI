@@ -183,6 +183,7 @@ def test_chat_streams_grounded_answer_from_conversation_pinned_version(
     monkeypatch.setattr(api, "SessionLocal", FakeSession)
     monkeypatch.setattr(api, "DocumentRepository", lambda _session: repository)
     monkeypatch.setattr(api, "GeminiClient", lambda: client)
+    monkeypatch.setattr(api, "EmbeddingService", lambda: object())
     monkeypatch.setattr(api, "Retriever", FakeRetriever)
 
     response = api.send_conversation_message(
@@ -239,6 +240,7 @@ def test_follow_up_rewrite_is_used_for_retrieval_not_answer_generation(
     monkeypatch.setattr(api, "SessionLocal", FakeSession)
     monkeypatch.setattr(api, "DocumentRepository", lambda _session: repository)
     monkeypatch.setattr(api, "GeminiClient", lambda: client)
+    monkeypatch.setattr(api, "EmbeddingService", lambda: object())
     monkeypatch.setattr(api, "Retriever", FakeRetriever)
 
     response = api.send_conversation_message(

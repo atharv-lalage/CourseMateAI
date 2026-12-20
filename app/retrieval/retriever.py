@@ -14,7 +14,7 @@ class Retriever:
     def retrieve(
         self, query: str, *, version_id: str, k: int = settings.retrieval_top_k
     ) -> list[SearchResult]:
-        query_embedding = self.embeddings.embed([query], task="RETRIEVAL_QUERY")[0]
+        query_embedding = self.embeddings.embed_query(query)
         return self.store.search(
             query_embedding,
             version_id=version_id,

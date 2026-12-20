@@ -35,13 +35,6 @@ def build_client(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> dict[str,
         "ChatGoogleGenerativeAI",
         lambda **kwargs: (constructor_args.update(kwargs) or model),
     )
-    monkeypatch.setattr(
-        llm_client.genai,
-        "Client",
-        lambda **kwargs: SimpleNamespace(
-            models=SimpleNamespace(embed_content=lambda **_: "embedding")
-        ),
-    )
     return constructor_args
 
 
@@ -71,6 +64,7 @@ def test_generate_invokes_configured_model_with_system_and_human_messages(
         "model": settings.chat_model,
         "google_api_key": "test-api-key",
         "max_retries": 1,
+        "timeout": 25,
     }
     messages = model.invoke_calls[0][0]
     assert isinstance(messages[0], SystemMessage)
@@ -169,28 +163,3 @@ def test_missing_model_is_reported_without_fallback(
         client.generate(contents="prompt")
 
     assert len(model.invoke_calls) == settings.max_retries
-
-
-def test_embeddings_still_use_google_genai_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    embedded: list[dict[str, object]] = []
-    sdk_client = SimpleNamespace(
-        models=SimpleNamespace(
-            embed_content=lambda **kwargs: embedded.append(kwargs) or "embedding result"
-        )
-    )
-    monkeypatch.setattr(llm_client.genai, "Client", lambda **_: sdk_client)
-    monkeypatch.setattr(
-        llm_client,
-        "ChatGoogleGenerativeAI",
-        lambda **_: SimpleNamespace(),
-    )
-    client = GeminiClient(api_key="test-api-key")
-
-    result = client.embed_content(model="gemini-embedding-001", contents=["notes"])
-
-    assert result == "embedding result"
-    assert embedded == [
-        {"model": "gemini-embedding-001", "contents": ["notes"]}
-    ]

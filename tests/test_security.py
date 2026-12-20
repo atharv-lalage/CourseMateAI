@@ -1,0 +1,232 @@
+"""HTTP workflow with real ORM persistence and local PDF parsing."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import api, auth
+from app.database import Base
+from app.db_models import UserRecord, DocumentVersionRecord
+from tests.test_ingestion import make_pdf
+
+
+@compiles(JSONB, "sqlite")
+def sqlite_json(element, compiler, **kw):
+    return "JSON"
+
+
+INVITE = "a private test invitation code"
+PASSWORD = "a unique password for testing"
+HEADERS = {"X-CourseMate": "1"}
+
+
+@pytest.fixture
+def database(monkeypatch):
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    for module in (api, auth):
+        monkeypatch.setattr(module, "SessionLocal", factory)
+    monkeypatch.setattr(auth, "settings", replace(auth.settings, invite_code=INVITE, resend_key="", email_from=""))
+    monkeypatch.setattr(auth, "limits", auth.Limits())
+    class Embeddings:
+        def embed_documents(self, chunks):
+            return np.ones((len(chunks), api.settings.embedding_dimensions))
+    monkeypatch.setattr(api, "EmbeddingService", Embeddings)
+    yield factory
+    engine.dispose()
+
+
+def client():
+    return TestClient(api.app, base_url="https://course.test", headers=HEADERS)
+
+
+def register(browser, name):
+    response = browser.post("/api/auth/register", json={
+        "email": name + "@example.org", "password": PASSWORD, "invite": INVITE,
+    })
+    assert response.status_code == 201, response.text
+    return response
+
+
+def test_account_lifecycle(database):
+    a = client()
+    assert a.get("/api/documents").status_code == 401
+    assert a.get("/api/health").status_code == 200
+    assert TestClient(api.app).post("/api/auth/login").status_code == 403
+    credentials = {"email": "a@example.org", "password": PASSWORD}
+    assert a.post("/api/auth/register", json={**credentials, "invite": "bad"}).status_code == 403
+    response = register(a, "a")
+    assert all(flag in response.headers["set-cookie"] for flag in ("Secure", "HttpOnly", "SameSite=strict"))
+    token = a.cookies["__Host-coursemate"]
+    with database() as db:
+        account = db.scalar(select(UserRecord))
+        assert account.password_hash.startswith("$argon2id$")
+        assert account.session_digest != token
+    assert a.get("/api/auth/me").json() == {"email": credentials["email"]}
+    assert a.post("/api/auth/logout").status_code == 204
+    assert a.get("/api/documents", headers={"Cookie": "__Host-coursemate=" + token}).status_code == 401
+    assert a.post("/api/auth/login", json={**credentials, "password": PASSWORD+"!"}).status_code == 401
+    assert a.post("/api/auth/login", json=credentials).status_code == 200
+    b = client()
+    assert b.post("/api/auth/login", json=credentials).status_code == 200
+    assert a.get("/api/documents").status_code == 401
+
+
+def test_two_private_workspaces(database):
+    a, b = client(), client()
+    register(a, "a")
+    register(b, "b")
+    files = {"file": ("notes.pdf", make_pdf("First topic"), "application/pdf")}
+    result = a.post("/api/documents", files=files)
+    assert result.status_code == 201, result.text
+    version = result.json()["id"]
+    doc = result.json()["document_id"]
+    chat = a.post("/api/conversations", json={"document_version_id": version}).json()["id"]
+    assert a.get("/api/document-versions/"+version+"/file").content == files["file"][1]
+    assert b.get("/api/documents").json() == []
+    assert b.get("/api/conversations").json() == []
+    for url in (f"documents/{doc}/versions", f"documents/{doc}/assets",
+                f"document-versions/{version}/file", f"conversations/{chat}"):
+        assert b.get("/api/"+url).status_code == 404
+    assert b.post("/api/conversations", json={"document_version_id": version}).status_code == 404
+    assert b.post(f"/api/documents/{version}/summary").status_code == 409
+    assert b.delete(f"/api/documents/{doc}").status_code == 404
+    assert b.delete(f"/api/documents/{version}").status_code == 404
+    assert b.delete(f"/api/conversations/{chat}").status_code == 404
+    assert a.get(f"/api/conversations/{chat}").status_code == 200
+    other = b.post("/api/documents", files=files).json()
+    assert other["document_id"] != doc and other["version_number"] == 1
+    assert a.post("/api/documents", files=files).json()["id"] == version
+    files["file"] = ("notes.pdf", make_pdf("Second topic"), "application/pdf")
+    assert a.post("/api/documents", files=files).json()["version_number"] == 2
+    assert b.delete("/api/documents/"+other["id"]).status_code == 204
+    assert len(a.get(f"/api/documents/{doc}/versions").json()) == 2
+
+
+def test_reject_large_payload_and_throttle(database):
+    a = client()
+    register(a, "a")
+    assert a.post("/api/documents", headers={"content-length": "999999999"}).status_code == 413
+    for _ in range(10):
+        result = a.post("/api/auth/login", json={})
+    assert result.status_code == 429
+
+
+def test_failed_embedding_does_not_poison_retry(database, monkeypatch):
+    a = client()
+    register(a, "a")
+    files = {"file": ("retry.pdf", make_pdf("Study notes"), "application/pdf")}
+    with monkeypatch.context() as patch:
+        def fail():
+            raise RuntimeError("private provider details")
+        patch.setattr(api, "EmbeddingService", fail)
+        result = a.post("/api/documents", files=files)
+        assert result.status_code == 502 and "private provider" not in result.text
+    with database() as db:
+        assert db.scalar(select(DocumentVersionRecord)) is None
+    assert a.post("/api/documents", files=files).status_code == 201
+
+
+def test_chat_stream_keeps_owner_and_saves_history(database, monkeypatch):
+    from tests.test_api import FakeClient
+    monkeypatch.setattr(api, "GeminiClient", lambda: FakeClient("You're welcome!"))
+    a, b = client(), client()
+    register(a, "first")
+    register(b, "second")
+    files = {"file": ("notes.pdf", make_pdf("Sample course"), "application/pdf")}
+    version = a.post("/api/documents", files=files).json()["id"]
+    chat = a.post("/api/conversations", json={"document_version_id": version}).json()["id"]
+    path = f"/api/conversations/{chat}"
+    body = {"conversation_id": chat, "question": "Thanks!"}
+    assert b.post(path + "/messages", json=body).status_code == 404
+    assert a.post(path + "/messages", json=body).text == "You're welcome!"
+    messages = a.get(path).json()["messages"]
+    assert sorted(m["content"] for m in messages) == ["Thanks!", "You're welcome!"]
+    assert all(m["status"] == "completed" for m in messages)
+
+
+def test_expired_session_and_unclaimed_data(database):
+    from app.db_models import DocumentRecord
+    from datetime import datetime, timezone, timedelta
+    with database() as db:
+        legacy = DocumentRecord(name="legacy.pdf", filename="legacy.pdf")
+        db.add(legacy)
+        db.commit()
+    a = client()
+    register(a, "new")
+    assert a.delete("/api/documents/" + str(legacy.id)).status_code == 404
+    with database() as db:
+        user = db.scalar(select(UserRecord))
+        user.session_expires = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+    assert a.get("/api/auth/me").status_code == 401
+
+
+def test_generation_samples_last_page_and_protects_assets(database, monkeypatch):
+    from app.schemas import Summary
+    seen = []
+    class StudyGuide:
+        def __init__(self, client):
+            pass
+
+        def generate(self, text):
+            seen.append(text)
+            return Summary(title="Course", summary="Notes", key_topics=["Topic"],
+                           difficulty="beginner", study_tips=["Read"])
+
+    monkeypatch.setattr(api, "GeminiClient", object)
+    monkeypatch.setattr(api, "SummaryService", StudyGuide)
+    a, b = client(), client()
+    register(a, "first")
+    register(b, "second")
+    data = make_pdf(*[f"Lesson {i}" for i in range(25)])
+    doc = a.post("/api/documents", files={"file": ("notes.pdf", data, "application/pdf")}).json()
+    assert a.post("/api/documents/" + doc["id"] + "/summary").status_code == 200
+    assert "Lesson 0" in seen[0] and "Lesson 24" in seen[0] and seen[0].count("Lesson") == 20
+    url = "/api/documents/" + doc["document_id"] + "/assets"
+    assert a.get(url).json()[0]["payload"]["title"] == "Course"
+    assert b.get(url).status_code == 404
+
+
+def test_persistent_daily_limits_are_atomic(database, monkeypatch):
+    from datetime import date, timedelta
+    from app.db_models import DailyUsage
+    assert auth.reserve_daily(("global", 2), ("one", 1))
+    monkeypatch.setattr(auth, "limits", auth.Limits())
+    assert not auth.reserve_daily(("global", 2), ("one", 1))
+    assert auth.reserve_daily(("global", 2), ("two", 1))
+    assert not auth.reserve_daily(("global", 2), ("three", 1))
+    with database() as db:
+        db.get(DailyUsage, "global").day = date.today() - timedelta(days=2)
+        db.commit()
+    assert auth.reserve_daily(("global", 2), ("three", 1))
+
+
+def test_mail_challenges_reset_and_session_revocation(database, monkeypatch):
+    a, b = client(), client()
+    mailbox = {}
+    monkeypatch.setattr(auth, "settings", replace(auth.settings, resend_key="test", email_from="host@example.org"))
+    monkeypatch.setattr(auth, "send_email", lambda email, code, purpose: mailbox.update({purpose: code}))
+    credentials = {"email": "user@example.org", "password": PASSWORD}
+    registration = {**credentials, "invite": INVITE}
+    assert a.post("/api/auth/register", json=registration).status_code == 202
+    assert a.get("/api/auth/me").status_code == 401
+    assert a.post("/api/auth/register", json={**registration, "code": "wrong"}).status_code == 400
+    assert a.post("/api/auth/register", json={**registration, "code": mailbox["register"]}).status_code == 201
+    monkeypatch.setattr(auth, "limits", auth.Limits())
+    assert b.post("/api/auth/forgot", json={"email": credentials["email"]}).status_code == 202
+    password = PASSWORD + " updated"
+    reset = {"email": credentials["email"], "password": password, "code": mailbox["reset"]}
+    assert b.post("/api/auth/reset", json={**reset, "code": mailbox["register"]}).status_code == 400
+    assert b.post("/api/auth/reset", json=reset).status_code == 200
+    assert b.post("/api/auth/reset", json=reset).status_code == 400
+    assert a.get("/api/auth/me").status_code == 401
+    assert b.post("/api/auth/login", json=credentials).status_code == 401
+    assert b.post("/api/auth/login", json={**credentials, "password": password}).status_code == 200

@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: coursemate-ai
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: INVITE_CODE
+        generateValue: true
+      - key: MAX_FILE_SIZE_MB
+        value: "5"
+      - key: MAX_CHUNKS
+        value: "150"

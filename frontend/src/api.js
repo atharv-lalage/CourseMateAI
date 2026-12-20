@@ -1,8 +1,15 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+const API_URL = "/api";
 const REFUSAL_MESSAGE = "I could not find enough information in your uploaded notes to answer this question.";
 
-async function request(path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, options);
+export async function request(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    credentials: "same-origin",
+    headers: { "X-CourseMate": "1", ...options.headers },
+  });
+  if (response.status === 401 && !path.startsWith("/auth/login")) {
+    window.dispatchEvent(new Event("session-ended"));
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const detail = Array.isArray(body.detail)
@@ -88,6 +95,10 @@ export async function sendMessage(conversationId, question, onToken) {
       onToken(answer);
     }
 
+    answer += decoder.decode();
+    if (answer.endsWith("AI response interrupted. Please try again.\n")) {
+      throw new Error("AI response interrupted. Please try again.");
+    }
     return {
       answer,
       citations: answer.trim() === REFUSAL_MESSAGE

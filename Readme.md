@@ -85,8 +85,9 @@ flowchart LR
 ### 1. Index the notes
 
 The API validates the PDF, hashes it with SHA-256, extracts page text with
-PyMuPDF, and splits it into overlapping, page-aware chunks. Each chunk receives
-a Gemini embedding and is stored in PostgreSQL through pgvector.
+LangChain's `PyMuPDFLoader`, and splits it into overlapping, page-aware chunks.
+Each chunk receives a Gemini embedding and is stored in PostgreSQL through
+pgvector. The PDF preview endpoint continues to use PyMuPDF directly.
 
 ### 2. Preserve the context
 
@@ -115,25 +116,30 @@ learning assets.
 |---|---|
 | **Frontend** | React 18, Vite, Lucide React |
 | **Backend** | Python, FastAPI, Uvicorn, Pydantic |
-| **AI** | Gemini `gemini-4-hydrogen` for generation, `gemini-embedding-001` for embeddings |
+| **AI** | Gemini `gemini-3.5-flash-lite` for generation, `gemini-embedding-001` for embeddings |
 | **Search** | pgvector cosine search, lexical matching, neighbor expansion |
-| **Document processing** | PyMuPDF, LangChain text splitters, prompt templates, Pydantic output parser |
+| **Document processing** | LangChain `PyMuPDFLoader`, PyMuPDF previews, LangChain text splitters, prompt templates, Pydantic output parser |
 | **Persistence** | PostgreSQL 16, SQLAlchemy, Alembic |
 | **Local development** | Docker, Docker Compose, Pytest |
 
 ## 🚀 Get running
 
-### The quick route
+### Run the full stack
+
+See [the free deployment guide](docs/free-deployment.md) for Render and Neon.
+For a new local install, set `INVITE_CODE` in .env to a private random value of
+at least 24 characters. A blank value disables registration. Back up existing
+data before upgrading. Older unclaimed documents remain hidden.
 
 ```bash
-git clone https://github.com/atharv-lalage/NoteBot.git CourseMate-AI
-cd CourseMate-AI
-cp .env.example .env
-# Add your GEMINI_API_KEY to .env
 docker compose up --build
 ```
 
-Open the workspace at [localhost:5173](http://localhost:5173), then upload a
+Before the first run, create `.env` from `.env.example` and set your
+`GEMINI_API_KEY`. Once configured, the command above builds and starts the
+frontend, API, and PostgreSQL database together.
+
+Open the workspace at [localhost:5173](http://localhost:5173), choose **Create an account**, enter the invitation code and upload a
 text-based PDF and start studying. API health is available at
 [localhost:8000/api/health](http://localhost:8000/api/health).
 
@@ -142,18 +148,18 @@ text-based PDF and start studying. API health is available at
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-test.txt
 
 docker compose up -d db
 alembic upgrade head
-uvicorn app:app --reload
+uvicorn app.api:app --reload
 ```
 
 In a second terminal:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -163,7 +169,7 @@ Start with the supplied `.env.example`. The most useful tuning knobs are:
 
 ```dotenv
 GEMINI_API_KEY=your_api_key_here
-CHAT_MODEL=gemini-4-hydrogen
+CHAT_MODEL=gemini-3.5-flash-lite
 EMBED_MODEL=gemini-embedding-001
 CHUNK_SIZE=800
 CHUNK_OVERLAP=200
@@ -234,9 +240,9 @@ npm run build
 
 ## ⚠️ Project scope
 
-CourseMate AI is a personal learning project—not a multi-user production service.
-OCR, authentication, sharing, and production monitoring are intentionally out
-of scope today. Keep API keys in `.env`, never commit secrets, and verify any
+CourseMate AI supports private, invite-only accounts. Each login replaces the
+previous session. Optional email verification and recovery use Resend. OCR, sharing and production
+monitoring are outside the current scope. Keep API keys in `.env`, never commit secrets, and verify any
 generated answer against its cited PDF page.
 
 <div align="center">

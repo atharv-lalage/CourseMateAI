@@ -9,7 +9,9 @@ from datetime import datetime, timezone
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.auth import current_user
 from app.db_models import (
+    UserRecord,
     ChunkRecord,
     ConversationRecord,
     DocumentPageRecord,
@@ -25,10 +27,26 @@ from app.models import Document, DocumentChunk, DocumentStatus
 class DocumentRepository:
     def __init__(self, session: Session):
         self.session = session
+        self.owner = current_user.get()
+        self.documents = select(DocumentRecord.id).where(DocumentRecord.user_id == self.owner)
+        self.versions = select(DocumentVersionRecord).where(
+            DocumentVersionRecord.document_id.in_(self.documents)
+        )
+        self.conversations = select(ConversationRecord).where(
+            ConversationRecord.user_id == self.owner,
+            ConversationRecord.document_id.in_(self.documents),
+            ConversationRecord.document_version_id.in_(
+                self.versions.with_only_columns(DocumentVersionRecord.id)
+            ),
+        )
+
+    def lock_uploads(self):
+        # Serialize only the short database write, never an external model call.
+        self.session.scalar(select(UserRecord.id).where(UserRecord.id == self.owner).with_for_update())
 
     def find_version_by_hash(self, content_hash: str) -> Optional[DocumentVersionRecord]:
         return self.session.scalar(
-            select(DocumentVersionRecord).where(
+            self.versions.where(
                 DocumentVersionRecord.content_hash == content_hash
             )
         )
@@ -36,26 +54,25 @@ class DocumentRepository:
     find_by_hash = find_version_by_hash
 
     def get_version(self, version_id: object) -> Optional[DocumentVersionRecord]:
-        return self.session.get(DocumentVersionRecord, UUID(str(version_id)))
+        return self.session.scalar(self.versions.where(DocumentVersionRecord.id == UUID(str(version_id))))
 
     def find_document_by_name(self, name: str) -> Optional[DocumentRecord]:
         return self.session.scalar(
-            select(DocumentRecord).where(DocumentRecord.name == name)
+            select(DocumentRecord).where(DocumentRecord.name == name, DocumentRecord.user_id == self.owner)
         )
 
     def find_latest_version(self, filename: str) -> Optional[DocumentVersionRecord]:
         return self.session.scalar(
-            select(DocumentVersionRecord)
+            self.versions
             .where(
                 DocumentVersionRecord.filename == filename,
-                DocumentVersionRecord.is_current.is_(True),
             )
             .order_by(DocumentVersionRecord.version_number.desc())
         )
 
     def get_ready(self, version_id: object) -> Optional[DocumentVersionRecord]:
         return self.session.scalar(
-            select(DocumentVersionRecord).where(
+            self.versions.where(
                 DocumentVersionRecord.id == UUID(str(version_id)),
                 DocumentVersionRecord.status == DocumentStatus.READY.value,
             )
@@ -65,7 +82,7 @@ class DocumentRepository:
         version = self.get_version(document_id)
         logical_id = version.document_id if version else UUID(str(document_id))
         return self.session.scalar(
-            select(DocumentVersionRecord)
+            self.versions
             .where(
                 DocumentVersionRecord.document_id == logical_id,
                 DocumentVersionRecord.is_current.is_(True),
@@ -78,7 +95,7 @@ class DocumentRepository:
         logical_id = version.document_id if version else UUID(str(document_id))
         return list(
             self.session.scalars(
-                select(DocumentVersionRecord)
+                self.versions
                 .where(DocumentVersionRecord.document_id == logical_id)
                 .order_by(DocumentVersionRecord.version_number.desc())
             )
@@ -102,15 +119,18 @@ class DocumentRepository:
         self, version_id: object, *, limit: Optional[int] = None
     ) -> list[str]:
         statement = (
-            select(ChunkRecord)
+            select(ChunkRecord.page_number, ChunkRecord.content).where(ChunkRecord.document_id.in_(self.documents))
             .where(ChunkRecord.document_version_id == UUID(str(version_id)))
             .order_by(ChunkRecord.page_number, ChunkRecord.chunk_index)
         )
         if limit is not None:
             if limit < 1:
                 raise ValueError("limit must be positive")
-            statement = statement.limit(limit)
-        chunks = self.session.scalars(statement)
+        # Sample across the full document while keeping the prompt bounded.
+        chunks = self.session.execute(statement).all()
+        if limit and len(chunks) > limit:
+            last = len(chunks) - 1
+            chunks = [chunks[round(i * last / max(1, limit - 1))] for i in range(limit)]
         return [f"[Document page {chunk.page_number}]\n{chunk.content}" for chunk in chunks]
 
     def _build_record(
@@ -130,7 +150,7 @@ class DocumentRepository:
             size_bytes=document.size_bytes,
             pdf_data=document.pdf_data,
             page_count=len(document.pages),
-            status=document.status.value,
+            status=DocumentStatus.PROCESSING.value,
             error=document.error,
             is_current=False,
         )
@@ -165,6 +185,7 @@ class DocumentRepository:
             logical = self.find_document_by_name(document.filename)
             if logical is None:
                 logical = DocumentRecord(
+                    user_id=self.owner,
                     name=document.filename,
                     filename=document.filename,
                 )
@@ -180,8 +201,7 @@ class DocumentRepository:
             logical_id=logical_id,
             version_number=version_number,
         )
-        self.session.commit()
-        self.session.refresh(record)
+        self.session.flush()
         return record
 
     create_processing = create_document_version
@@ -200,7 +220,8 @@ class DocumentRepository:
             )
             .values(is_current=False)
         )
-        for chunk, embedding in zip(record.chunks, embeddings):
+        ordered = sorted(record.chunks, key=lambda c: (c.page_number, c.chunk_index))
+        for chunk, embedding in zip(ordered, embeddings):
             chunk.embedding = embedding.tolist()
         record.status = DocumentStatus.READY.value
         record.is_current = True
@@ -222,7 +243,7 @@ class DocumentRepository:
 
     def load_chunks(self, version_id: object) -> tuple[list[DocumentChunk], np.ndarray]:
         records = self.session.scalars(
-            select(ChunkRecord)
+            select(ChunkRecord).where(ChunkRecord.document_id.in_(self.documents))
             .where(ChunkRecord.document_version_id == UUID(str(version_id)))
             .order_by(ChunkRecord.page_number, ChunkRecord.chunk_index)
         ).all()
@@ -241,10 +262,10 @@ class DocumentRepository:
 
     def delete(self, document_id: object) -> None:
         version = self.get_version(document_id)
-        logical = self.session.get(
-            DocumentRecord,
-            version.document_id if version else UUID(str(document_id)),
-        )
+        logical_id = version.document_id if version else UUID(str(document_id))
+        logical = self.session.scalar(select(DocumentRecord).where(
+            DocumentRecord.id == logical_id, DocumentRecord.user_id == self.owner
+        ))
         if logical is None:
             raise ValueError("Document was not found")
         self.session.delete(logical)
@@ -253,7 +274,7 @@ class DocumentRepository:
     def list_documents(self) -> list[DocumentVersionRecord]:
         return list(
             self.session.scalars(
-                select(DocumentVersionRecord)
+                self.versions
                 .where(DocumentVersionRecord.is_current.is_(True))
                 .order_by(DocumentVersionRecord.created_at.desc())
             )
@@ -280,7 +301,7 @@ class DocumentRepository:
         logical_id = version.document_id if version else UUID(str(document_id))
         return list(
             self.session.scalars(
-                select(GeneratedAssetRecord)
+                select(GeneratedAssetRecord).where(GeneratedAssetRecord.document_id.in_(self.documents))
                 .where(GeneratedAssetRecord.document_id == logical_id)
                 .order_by(GeneratedAssetRecord.created_at.desc())
             )
@@ -296,13 +317,12 @@ class DocumentRepository:
         if version is None:
             raise ValueError("Document version was not found")
         if conversation_id is not None:
-            conversation = self.session.get(
-                ConversationRecord, UUID(str(conversation_id))
-            )
+            conversation = self.get_conversation(conversation_id)
             if conversation is None or conversation.document_version_id != version.id:
                 raise ValueError("Conversation is not pinned to this document version")
             return conversation
         conversation = ConversationRecord(
+            user_id=self.owner,
             document_id=version.document_id,
             document_version_id=version.id,
             title=title,
@@ -315,7 +335,7 @@ class DocumentRepository:
     def list_conversations(
         self, document_version_id: Optional[object] = None
     ) -> list[ConversationRecord]:
-        statement = select(ConversationRecord).order_by(
+        statement = self.conversations.order_by(
             ConversationRecord.created_at.desc()
         )
         if document_version_id is not None:
@@ -332,13 +352,14 @@ class DocumentRepository:
         self.session.commit()
 
     def get_conversation(self, conversation_id: object) -> Optional[ConversationRecord]:
-        return self.session.get(ConversationRecord, UUID(str(conversation_id)))
+        return self.session.scalar(self.conversations.where(ConversationRecord.id == UUID(str(conversation_id))))
 
     def get_conversation_history(
         self, conversation_id: object, *, limit: int = 12
     ) -> str:
         messages = self.session.scalars(
             select(MessageRecord)
+            .where(MessageRecord.conversation_id.in_(self.conversations.with_only_columns(ConversationRecord.id)))
             .where(MessageRecord.conversation_id == UUID(str(conversation_id)))
             .order_by(MessageRecord.created_at.desc(), MessageRecord.id.desc())
             .limit(limit)
@@ -387,7 +408,10 @@ class DocumentRepository:
         content: Optional[str] = None,
         status: Optional[str] = None,
     ) -> MessageRecord:
-        message = self.session.get(MessageRecord, UUID(str(message_id)))
+        message = self.session.scalar(select(MessageRecord).where(
+            MessageRecord.id == UUID(str(message_id)),
+            MessageRecord.conversation_id.in_(self.conversations.with_only_columns(ConversationRecord.id)),
+        ))
         if message is None:
             raise ValueError("Message was not found")
         if content is not None:
@@ -420,7 +444,7 @@ class DocumentRepository:
         document_version: int,
     ) -> None:
         for source in sources:
-            version = self.get_version(source.document_id)
+            version = self.get_version(source.document_version_id or source.document_id)
             if version is None:
                 continue
             message.sources.append(

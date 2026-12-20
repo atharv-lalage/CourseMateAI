@@ -5,8 +5,7 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
-from google import genai
-from google.genai.errors import APIError, ClientError, ServerError
+from google.genai.errors import APIError
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -26,25 +25,16 @@ class GeminiClient:
         key = api_key or settings.gemini_api_key
         if not key:
             raise ValueError("GEMINI_API_KEY is not configured")
-        self._client = genai.Client(api_key=key)
         self._model = ChatGoogleGenerativeAI(
             model=settings.chat_model,
             google_api_key=key,
             max_retries=1,
+            timeout=25,
         )
 
     @property
     def model(self) -> ChatGoogleGenerativeAI:
         return self._model
-
-    def _call(self, operation: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        for attempt in range(settings.max_retries):
-            try:
-                return operation(*args, **kwargs)
-            except (ClientError, ServerError):
-                if attempt == settings.max_retries - 1:
-                    raise
-                time.sleep((attempt + 1) * 3)
 
     @staticmethod
     def _request(
@@ -95,16 +85,15 @@ class GeminiClient:
     @staticmethod
     def _api_error(error: Exception) -> GeminiAPIError:
         model = settings.chat_model
-        details = str(error)
         if isinstance(error, APIError) and error.code in {400, 401, 403, 404}:
             message = (
                 f"Gemini API rejected configured model {model!r} or its credentials. "
-                f"Check CHAT_MODEL, GEMINI_API_KEY, and model access. Details: {details}"
+                f"Check CHAT_MODEL, GEMINI_API_KEY, and model access."
             )
         elif isinstance(error, ChatGoogleGenerativeAIError):
             message = (
                 f"Gemini API rejected a generation request for configured model "
-                f"{model!r}. Details: {details}"
+                f"{model!r}."
             )
         else:
             message = (
@@ -145,11 +134,10 @@ class GeminiClient:
                     if text:
                         emitted_text = True
                         yield SimpleNamespace(text=text)
+                if not emitted_text:
+                    raise GeminiAPIError("The AI returned no text. Please try again.")
                 return
             except _GENERATION_ERRORS as error:
                 if emitted_text or attempt == retries - 1:
                     raise self._api_error(error) from error
                 time.sleep((attempt + 1) * 3)
-
-    def embed_content(self, **kwargs: Any) -> Any:
-        return self._call(self._client.models.embed_content, **kwargs)

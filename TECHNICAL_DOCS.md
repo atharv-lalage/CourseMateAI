@@ -71,7 +71,7 @@ flowchart TB
 | `frontend/src/App.jsx` | Workspace state, tab behavior, streaming UI, saved asset restoration, deletion |
 | `frontend/src/api.js` | HTTP requests and document/PDF URL construction |
 | `app/api.py` | FastAPI routes, request validation, streaming, response mapping |
-| `app/ingestion/` | PDF validation, page extraction, chunk creation, status transitions |
+| `app/ingestion/` | PDF validation, LangChain `PyMuPDFLoader` page extraction, chunk creation, status transitions |
 | `app/retrieval/` | Gemini embeddings, pgvector search, lexical fallback, neighbor expansion |
 | `app/generation/` | Gemini client isolation, prompts, lightweight intent routing, answer generation |
 | `app/services/` | Use-case orchestration for chat, summaries, flashcards, and quizzes |
@@ -86,20 +86,28 @@ Upload PDF
   -> validate content type and size
   -> calculate SHA-256 hash
   -> reuse matching version, or create a new immutable version
-  -> extract page text with PyMuPDF
+  -> extract page text with LangChain PyMuPDFLoader
   -> reject empty/scanned-only PDFs
   -> split text into page-aware overlapping chunks
-  -> persist document, version, PDF bytes, pages, and chunks
   -> batch-embed chunks with Gemini Embedding 001
-  -> persist vectors
-  -> mark version ready
+  -> commit document, ready version, PDF bytes, pages, chunks and vectors together
 ```
+
+The upload endpoint receives PDF bytes, so ingestion writes them to a randomly
+named temporary PDF file for `PyMuPDFLoader` and removes that file in a
+`finally` block. The loader's `page` metadata is zero-based; ingestion converts
+it to one-based `DocumentPage` numbers for chunks and citations. Original PDF
+bytes are still stored and served for previews. `app/api.py` continues to use
+PyMuPDF directly only to generate a preview for older stored versions that do
+not have their original PDF bytes.
+The requested `PyMuPDFLoader` is exported by `langchain-community`, which
+currently emits a sunset warning; the standalone PyMuPDF4LLM loader uses
+different extraction semantics and is not a drop-in replacement here.
 
 ### Document statuses
 
-An upload moves through `uploaded`, `processing`, `ready`, or `failed`
-semantics. A failed embedding or persistence step records the error on the
-version rather than presenting a false successful result.
+New versions become visible after indexing commits. Failed new uploads leave
+no partial version behind. Duplicate detection is scoped to the signed-in user.
 
 ### Duplicate and changed uploads
 
@@ -162,7 +170,14 @@ later.
 ## Generation and grounding
 
 `GeminiClient` owns the shared `ChatGoogleGenerativeAI` instance used for text
-generation and the direct Google GenAI client used for embeddings.
+generation. `EmbeddingService` uses LangChain's `GoogleGenerativeAIEmbeddings`
+with `EMBED_MODEL`, `GEMINI_API_KEY`, and `EMBEDDING_DIMENSIONS`. It sets
+`RETRIEVAL_DOCUMENT` for document embeddings and `RETRIEVAL_QUERY` for search
+queries; LangChain batches document requests in groups of up to 100.
+`gemini-embedding-001` and the default 3072 dimensions remain unchanged, so
+existing vectors remain compatible. Changing the embedding model or vector
+dimension requires re-embedding stored chunks (and changing the pgvector
+dimension where applicable).
 `AnswerService` routes only exact, obvious greetings and short social
 acknowledgments to casual chat using a local deterministic check. Other messages
 default to note-grounded retrieval, so study questions are not sent to casual
@@ -326,12 +341,15 @@ Configuration is centralized in `app/config.py` and loaded from `.env`:
 | Variable | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | none | Gemini authentication |
-| `CHAT_MODEL` | `gemini-4-hydrogen` | Chat/generation model |
+| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Chat/generation model |
 | `EMBED_MODEL` | `gemini-embedding-001` | Embedding model |
 | `EMBEDDING_DIMENSIONS` | `3072` | pgvector dimension |
 | `CHUNK_SIZE` | `800` | Chunk character target |
 | `CHUNK_OVERLAP` | `200` | Chunk overlap |
-| `MAX_FILE_SIZE_MB` | `20` | Upload limit |
+| `MAX_FILE_SIZE_MB` | `5` | Upload limit |
+| `MAX_CHUNKS` | `150` | Maximum chunks per upload |
+| `INVITE_CODE` | empty | Private registration code |
+| `RESEND_API_KEY`, `EMAIL_FROM` | empty | Enable email verification and recovery together |
 | `MAX_RETRIES` | `3` | Transient Gemini retry limit |
 | `DATABASE_URL` | `postgresql+psycopg://coursemate_ai:coursemate_ai@localhost:5432/coursemate_ai` | Database connection |
 | `RETRIEVAL_CANDIDATE_K` | `16` | Initial vector candidates |
@@ -351,7 +369,7 @@ continue using their existing database configuration.
 - Gemini calls use bounded retry behavior for transient failures such as
   rate-limit and service-unavailable responses.
 - API errors are returned explicitly and formatted by the frontend.
-- Upload failures mark the affected version failed with an error message.
+- Failed new uploads can be retried without deleting a version.
 - Streamed assistant messages are pending until completion.
 - Database relationships use cascade deletion for owned version data.
 - The frontend avoids replacing live streamed messages with stale hydration
@@ -360,11 +378,12 @@ continue using their existing database configuration.
 ## Security and limitations
 
 - API keys belong in `.env`, which is git-ignored; never commit them.
-- This personal project has no authentication or multi-user authorization.
-- CORS is currently configured for local frontend origins.
+- See [deployment and account setup](docs/free-deployment.md). Account-scoped
+  repository queries require an authenticated request. The UI uses same-origin
+  requests and an HttpOnly cookie. Vite proxies /api in development.
 - Uploaded data is stored in the configured PostgreSQL database and should be
   treated as local/private development data.
-- OCR, user accounts, sharing, permissions, production monitoring, and
+- OCR, sharing, production monitoring, and
   enterprise deployment are not implemented.
 - Generated answers remain model output and should be checked against the
   cited PDF pages.

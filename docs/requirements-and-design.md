@@ -44,10 +44,12 @@ source attribution.
 - Per-document and per-conversation deletion.
 - Configuration through environment variables and Docker Compose.
 
+- Invite-only accounts with private documents, conversations and study materials.
+
 ### Out of scope
 
 - Scanned-PDF OCR.
-- User accounts, authentication, sharing, and permissions.
+- Sharing and delegated permissions.
 - Multi-tenant production hosting.
 - Editing generated content in the application.
 - Medical, legal, financial, or other high-stakes advice.
@@ -230,19 +232,22 @@ The current compatibility baseline retains:
 
 - `google-genai>=1.47.0`
 - `langchain-core`
-- `langchain-google-genai`
+- `langchain-google-genai>=4.2.1`
 - `langchain-text-splitters>=0.3.11`
 - FastAPI, SQLAlchemy, Alembic, pgvector, PyMuPDF, NumPy, and the supporting
   packages listed in [`requirements.txt`](../requirements.txt).
 
-Text generation defaults to `gemini-4-hydrogen`; embeddings remain on
+The `langchain-google-genai` minimum supports per-call embedding task types
+and configured output dimensionality.
+
+Text generation defaults to `gemini-3.5-flash-lite`; embeddings remain on
 `gemini-embedding-001`. Both model settings are configurable through
 environment variables.
 
 ## 10. Current limitations and future work
 
 - Add OCR for scanned PDFs.
-- Add authentication and user-specific ownership.
+- Monitor optional verification and password recovery delivery.
 - Add editable generated assets.
 - Add richer evaluation datasets and automated retrieval metrics.
-- Add production observability, rate limiting, and deployment hardening.
+- Add production observability, shared multi-worker rate limits, and deployment hardening.

@@ -1,25 +1,33 @@
-"""Gemini embedding adapter."""
-
-from typing import Any
+"""LangChain Google GenAI embedding adapter."""
 
 import numpy as np
-from google.genai import types
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 from app.config import settings
-from app.generation.llm_client import GeminiClient
 
 
 class EmbeddingService:
-    def __init__(self, client: GeminiClient):
-        self.client = client
+    def __init__(self) -> None:
+        api_key = settings.gemini_api_key
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY is not configured")
+        self._embeddings = GoogleGenerativeAIEmbeddings(
+            model=settings.embedding_model,
+            api_key=api_key,
+            output_dimensionality=settings.embedding_dimensions,
+        )
 
-    def embed(self, texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> np.ndarray:
-        vectors: list[list[float]] = []
-        for start in range(0, len(texts), 100):
-            result: Any = self.client.embed_content(
-                model=settings.embedding_model,
-                contents=texts[start : start + 100],
-                config=types.EmbedContentConfig(task_type=task),
-            )
-            vectors.extend(item.values for item in result.embeddings)
+    def embed_documents(self, texts: list[str]) -> np.ndarray:
+        vectors = self._embeddings.embed_documents(
+            texts,
+            batch_size=100,
+            task_type="RETRIEVAL_DOCUMENT",
+        )
         return np.asarray(vectors)
+
+    def embed_query(self, text: str) -> np.ndarray:
+        vector = self._embeddings.embed_query(
+            text,
+            task_type="RETRIEVAL_QUERY",
+        )
+        return np.asarray(vector)
