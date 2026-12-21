@@ -125,14 +125,13 @@ def run():
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(".deck-face")).to_be_visible()
         button("Quiz").click()
-        questions = page.get_by_role("combobox", name="Questions")
-        expect(questions).to_have_value("5")
-        questions.select_option("3")
+        expect(page.get_by_role("radio", name="5", exact=True)).to_be_checked()
+        page.get_by_role("radio", name="3", exact=True).check()
         generate("Quiz", "Generate quiz", ".quiz-question")
         button("Submit quiz").click()
         score = page.get_by_text("Score:", exact=False)
         expect(score).to_be_visible()
-        first_answer = page.locator(".quiz-question input").first
+        first_answer = page.locator(".quiz-question input, .quiz-question textarea").first
         if first_answer.get_attribute("type") == "radio":
             first_answer.check()
         else:
@@ -155,7 +154,7 @@ def run():
         button("Continue studying").click()
         page.locator(".document-header").wait_for()
         button("Quiz").click()
-        page.locator(".asset-history button").first.click()
+        expect(page.get_by_role("combobox", name="Saved quizzes")).to_be_visible()
         expect(page.locator(".quiz-question")).to_have_count(3)
         check_width()
         assert not errors, errors
@@ -169,12 +168,12 @@ def run():
         expect(page.locator(".assistant-content")).to_have_count(0)
         button("Quiz").click()
         expect(page.locator(".quiz-question")).to_have_count(0)
-        expect(page.locator(".asset-history button")).to_have_count(0)
+        expect(page.get_by_role("combobox", name="Saved quizzes")).to_have_count(0)
         page.locator(".conversation-item").first.click()
         expect(page.locator(".version-item.selected")).to_contain_text("Version 1")
         expect(page.locator(".composer")).to_be_visible()
         button("Quiz").click()
-        expect(page.locator(".asset-history button").first).to_be_visible()
+        expect(page.get_by_role("combobox", name="Saved quizzes")).to_be_visible()
         report("New edition, saved chat pinning and study material isolation")
         page.on("dialog", lambda dialog: dialog.accept())
         page.locator(".document-row .item-delete-button").click()

@@ -58,7 +58,7 @@ body {
 .shell svg { flex: none; }
 .topbar, .top-actions, .shell button, .connection, .sidebar-heading, .sidebar-section-label,
 .sidebar-footer, .document-row, .conversation-row, .document-header, .eyebrow, .tool-title,
-.control-row, .pdf-side-header, .version-actions { display: flex; align-items: center; gap: 9px; }
+.pdf-side-header, .version-actions { display: flex; align-items: center; gap: 9px; }
 .topbar { flex: 0 0 var(--header); padding: 0 24px; background: var(--ink); color: white; gap: 18px; }
 .topbar :focus-visible { outline-color: var(--yellow); }
 .shell .brand { font: 700 21px "Space Grotesk", Arial, sans-serif; letter-spacing: -.04em; }
@@ -118,7 +118,7 @@ body {
 .sidebar b, .sidebar-footer span:last-child, .note-grid b, .document-header h1, .pdf-side-header span {
   display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
-.sidebar small, .note-grid small, .document-header span, .asset-item small, .quiz-question small {
+.sidebar small, .note-grid small, .document-header span {
   display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 400;
 }
 .shell .item-delete-button { justify-content: center; width: 36px; height: 40px; color: var(--muted); }
@@ -162,7 +162,7 @@ dialog .sidebar { width: 100%; height: 100%; }
 .welcome > p { color: var(--muted); font-size: 14px; }
 .study-grid, .note-grid { display: grid; gap: 14px; margin-top: 16px; }
 .study-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.study-grid button, .note-grid button, .result, .tool-panel {
+.study-grid button, .note-grid button {
   border: 1px solid #c4d0d3;
   background: white;
   border-radius: 16px;
@@ -188,7 +188,7 @@ dialog .sidebar { width: 100%; height: 100%; }
 .welcome .privacy { margin-top: 28px; font-size: 12px; }
 .error, .uploading, .version-notice { background: #fff6d6; padding: 13px 16px; border: 1px solid #dfc36a; border-radius: 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .error { background: #fff0f1; color: #932e38; border-color: #efbdc1; font-size: 14px; }
-.version-actions, .control-row { flex-wrap: wrap; margin-top: 14px; }
+.version-actions { flex-wrap: wrap; margin-top: 14px; }
 .document-header { gap: 14px; }
 .shell .doc-icon { background: var(--yellow); border: 1.5px solid var(--ink); width: 46px; height: 46px; }
 .document-header h1 { font-size: clamp(21px, 3.4cqw, 29px); }
@@ -210,29 +210,6 @@ dialog .sidebar { width: 100%; height: 100%; }
 .tabs button { padding: 11px 0; justify-content: center; color: var(--muted); }
 .tabs button:hover { background: var(--paper); }
 .tabs button[aria-pressed=true] { color: var(--ink); background: var(--yellow); font-weight: 700; }
-.tool-panel { margin-top: 22px; padding: clamp(16px, 3cqw, 32px); overflow-wrap: anywhere; }
-.tool-title { margin-bottom: 20px; gap: 14px; }
-.tool-title svg { background: #fff4c2; width: 46px; height: 46px; padding: 11px; border-radius: 12px; }
-.tool-title h2 { font-size: 22px; }
-.tool-title p { margin-top: 6px; font-size: 14px; color: var(--muted); }
-.control-row label { font-size: 14px; font-weight: 600; }
-.control-row select, .short-answer { border: 1px solid #a5b1bf; color: var(--ink); background: white; padding: 10px; font-size: 16px; }
-.control-row select { margin-left: 6px; }
-.short-answer { width: 100%; }
-.asset-history { margin-top: 24px; display: grid; gap: 6px; background: #f2f6f6; border-radius: 12px; padding: 14px; }
-.asset-history strong { font-size: 13px; }
-.shell .asset-item { display: block; padding: 10px; text-align: left; background: white; border: 1px solid var(--edge); }
-.shell .asset-item:hover, .shell .asset-item.active { border-color: var(--blue); background: #eff7ff; }
-.result { margin-top: 20px; line-height: 1.65; }
-.result h2 { font-size: 22px; margin-bottom: 12px; }
-.result h3 { margin: 14px 0; font-size: 18px; line-height: 1.4; letter-spacing: -.02em; }
-.result ul { padding-left: 20px; }
-.difficulty { font-size: 12px; text-transform: uppercase; font-weight: 700; letter-spacing: .06em; color: #245783; }
-.quiz-list { margin-bottom: 20px; }
-.quiz-option { display: flex; align-items: baseline; gap: 8px; border-radius: 9px; padding: 11px; margin-top: 4px; background: #f5f8f9; cursor: pointer; }
-.quiz-option:has(:checked) { background: #fff4c2; }
-.quiz-option input { accent-color: var(--ink); }
-.quiz-question small { margin-top: 14px; }
 .pdf-section { display: flex; flex: 0 0 min(var(--pdf-width), 50vw); min-width: 0; }
 .pdf-side-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; background: white; border-left: 1px solid var(--ink); }
 .pdf-side-header { padding: 10px 16px; background: var(--yellow); justify-content: space-between; }
@@ -264,11 +241,6 @@ dialog .sidebar { width: 100%; height: 100%; }
   .shell .read-pdf { font-size: 13px; padding-inline: 10px; gap: 5px; }
   .tabs { margin-top: 14px; gap: 2px; padding: 4px; }
   .tabs button { flex-direction: column; font-size: 12px; gap: 4px; padding: 8px 0; }
-  .tool-panel, .result { padding: 16px 12px; }
-  .tool-title { align-items: flex-start; gap: 8px; }
-  .tool-title svg { width: 34px; height: 34px; padding: 7px; }
-  .tool-title h2 { font-size: 19px; }
-  .control-row > button, .tool-panel > .primary-button { width: 100%; }
 }
 @media (max-width: 1200px) {
   .layout:has(.pdf-section) > :is(.sidebar,.workspace,.resize-handle) { display: none; }

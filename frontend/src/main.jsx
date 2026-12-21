@@ -5,6 +5,7 @@ import "./styles.css";
 import "./chat.css";
 import "./summary.css";
 import "./flashcards.css";
+import "./quiz.css";
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
