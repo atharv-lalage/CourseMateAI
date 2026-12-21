@@ -7,7 +7,7 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.generation.llm_client import GeminiClient
 from app.schemas import Quiz, QuizQuestion, QuizScore
-from app.services.structured_output import invoke_output_chain, passage_pages
+from app.services.structured_output import InvalidStudyOutput, invoke_output_chain, passage_pages
 
 _QUIZ_PROMPT = ChatPromptTemplate.from_messages([
     ("system", """Create exactly {count} distinct questions that check understanding of the PDF.
@@ -59,9 +59,9 @@ class QuizService:
             response_mime_type="application/json", max_output_tokens=1024 + 350 * count
         )
         chain = _QUIZ_PROMPT | model | self.parser
-        quiz = invoke_output_chain(
+        return invoke_output_chain(
             self.client,
-            chain,
+            chain | (lambda result: self._validate(result, count, pages)),
             {
                 "count": count,
                 "notes": "\n\n".join(passages),
@@ -69,24 +69,27 @@ class QuizService:
             },
             "Quiz",
         )
+
+    @staticmethod
+    def _validate(quiz: Quiz, count: int, pages: set[int]):
         if len(quiz.questions) != count:
-            raise ValueError(f"Generated quiz must contain exactly {count} questions")
+            raise InvalidStudyOutput(f"Generated quiz must contain exactly {count} questions")
         seen = set()
         available_positions: dict[int, list[int]] = {}
         for question in quiz.questions:
             key = _normalize(question.question).rstrip("?!")
             if key in seen:
-                raise ValueError("Generated duplicate quiz questions")
+                raise InvalidStudyOutput("Generated duplicate quiz questions")
             seen.add(key)
             sources = sorted(pages.intersection(question.source_pages))
             if not sources:
-                raise ValueError("Generated question has no valid source page")
+                raise InvalidStudyOutput("Generated question has no valid source page")
             question.source_pages = sources
             if question.question_type == "multiple_choice":
                 distinct = {_normalize(option) for option in question.options}
                 if (len(distinct) < 2 or len(distinct) != len(question.options)
                         or question.correct_answer not in question.options):
-                    raise ValueError("Multiple-choice questions need valid options and an answer")
+                    raise InvalidStudyOutput("Multiple-choice questions need valid options and an answer")
                 question.accepted_answers = []
                 # Models often put the right choice first throughout a quiz.
                 # Use each position once per shuffled block of equal-sized items.
@@ -98,7 +101,7 @@ class QuizService:
                 shuffle(question.options)
                 question.options.insert(positions.pop(), question.correct_answer)
             elif question.options:
-                raise ValueError("Short-answer questions must not include options")
+                raise InvalidStudyOutput("Short-answer questions must not include options")
         return quiz
 
     @staticmethod

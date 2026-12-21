@@ -181,4 +181,4 @@ def test_missing_model_is_reported_without_fallback(
     with pytest.raises(GeminiAPIError, match="Check CHAT_MODEL"):
         client.generate(contents="prompt")
 
-    assert len(model.invoke_calls) == settings.max_retries
+    assert len(model.invoke_calls) == 1

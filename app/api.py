@@ -34,6 +34,7 @@ from app.retrieval.retriever import Retriever
 from app.services.flashcard_service import FlashcardService
 from app.services.quiz_service import QuizService
 from app.services.summary_service import SummaryService
+from app.services.structured_output import InvalidStudyOutput
 from app.services.conversation_titles import is_placeholder, question_title
 from app.schemas import Quiz, QuizScore, QuizSubmission
 from app.schemas import SearchResult
@@ -47,6 +48,16 @@ upload_slot = BoundedSemaphore(1)
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, exc):
     return JSONResponse({"detail": "Invalid request. Check the fields and try again."}, 422)
+
+
+@app.exception_handler(GeminiAPIError)
+async def generation_error(request, exc):
+    return JSONResponse({"detail": str(exc)}, exc.status)
+
+
+@app.exception_handler(InvalidStudyOutput)
+async def invalid_study_output(request, exc):
+    return JSONResponse({"detail": "The AI returned incomplete study material. Please try again or use a smaller set."}, 502)
 
 
 @app.exception_handler(ValueError)
@@ -493,10 +504,7 @@ def _stream_chat(
                 **title_headers,
             },
         )
-    try:
-        search_query = answer_service.rewrite_query(request.question, history)
-    except GeminiAPIError as error:
-        raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
+    search_query = answer_service.rewrite_query(request.question, history)
     with SessionLocal() as session:
         retriever = Retriever(EmbeddingService(), PgVectorStore(session))
         sources = retriever.retrieve(
@@ -606,10 +614,7 @@ def send_conversation_message(
 @app.post("/api/documents/{document_id}/summary")
 def summary(document_id: str) -> Any:
     client, notes = _generation_inputs(document_id)
-    try:
-        result = SummaryService(client).generate(notes)
-    except (ValueError, GeminiAPIError) as error:
-        raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
+    result = SummaryService(client).generate(notes)
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(document_id, "summary", result.model_dump())
     return result.model_dump()
@@ -618,10 +623,7 @@ def summary(document_id: str) -> Any:
 @app.post("/api/documents/{document_id}/flashcards")
 def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, Any]]:
     client, notes = _generation_inputs(document_id)
-    try:
-        cards = FlashcardService(client).generate(notes, request.count)
-    except (ValueError, GeminiAPIError) as error:
-        raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
+    cards = FlashcardService(client).generate(notes, request.count)
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(
             document_id,
@@ -634,10 +636,7 @@ def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, An
 @app.post("/api/documents/{document_id}/quiz", response_model=Quiz)
 def quiz(document_id: str, request: QuizRequest) -> Quiz:
     client, notes = _generation_inputs(document_id)
-    try:
-        result = QuizService(client).generate(notes, request.count)
-    except (ValueError, GeminiAPIError) as error:
-        raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
+    result = QuizService(client).generate(notes, request.count)
     with SessionLocal() as session:
         DocumentRepository(session).save_asset(document_id, "quiz", result.model_dump())
     return result

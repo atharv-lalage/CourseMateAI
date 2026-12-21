@@ -204,6 +204,9 @@ export default function FlashcardsPanel({ history, deck, onSelect, onGenerate, g
           )}
           <button className="primary-button" disabled={disabled} onClick={() => setCreating(true)}><Plus size={17} /> New set</button>
         </div>
+        {cards[0]?.from_excerpt && <p className="deck-fallback" role="status">
+          AI generation was unavailable. Fill in the missing words from your PDF.
+        </p>}
         <Practice key={active.id || "generated"} cards={cards} />
       </div>}
     </section>

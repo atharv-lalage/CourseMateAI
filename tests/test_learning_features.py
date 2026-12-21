@@ -21,7 +21,7 @@ class FakeClient:
         self.prompts.append(prompt.to_string())
         return AIMessage(content=self.payload)
 
-    def invoke_chain(self, chain: RunnableLambda, values: dict[str, object]) -> object:
+    def invoke_chain(self, chain: RunnableLambda, values: dict[str, object], *, name: str) -> object:
         return chain.invoke(values)
 
 

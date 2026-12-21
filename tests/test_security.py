@@ -219,6 +219,38 @@ def test_expired_session_and_unclaimed_data(database):
     assert a.get("/api/auth/me").status_code == 401
 
 
+def test_flashcard_outage_saves_one_complete_excerpt_deck(database, monkeypatch):
+    from google.genai.errors import ServerError
+    from langchain_core.runnables import RunnableLambda
+    from app.generation import llm_client
+
+    calls = []
+
+    def offline(prompt, **kwargs):
+        calls.append(1)
+        raise ServerError(503, {"error": {"message": "private provider data"}})
+
+    monkeypatch.setattr(llm_client, "ChatGoogleGenerativeAI", lambda **kw: RunnableLambda(offline))
+    monkeypatch.setattr(llm_client.time, "sleep", lambda _: None)
+    monkeypatch.setattr(api, "GeminiClient", lambda: llm_client.GeminiClient("dummy"))
+    a = client()
+    register(a, "offline")
+    data = make_pdf("Average speed measures the distance covered per unit of time.",
+                    "Elapsed time runs from departure to arrival.",
+                    "An additional stop increases the duration of the journey.")
+    doc = a.post("/api/documents", files={"file": ("notes.pdf", data, "application/pdf")}).json()
+    path = "/api/documents/" + doc["id"]
+    response = a.post(path + "/flashcards", json={"count": 3})
+    assert response.status_code == 200 and len(calls) == llm_client._MAX_ATTEMPTS
+    cards = response.json()
+    assert [c["source_pages"] for c in cards] == [[1], [2], [3]]
+    assert all(c["from_excerpt"] for c in cards)
+    insufficient = a.post(path + "/flashcards", json={"count": 10})
+    assert insufficient.status_code == 503 and "private" not in insufficient.text
+    asset, = a.get("/api/documents/" + doc["document_id"] + "/assets").json()
+    assert asset["payload"]["flashcards"] == cards
+
+
 def test_generation_samples_last_page_and_protects_assets(database, monkeypatch):
     from app.schemas import Summary
     seen = []

@@ -26,7 +26,10 @@ def run():
         return dict(id=key, document_version_id="v1", asset_type="flashcards",
                     created_at="2026-12-21T10:00:00Z", payload={"flashcards": deck})
 
-    assets = [asset("old", old)]
+    fallback = [dict(question="Light changes direction through a ____.", answer="prism",
+                     difficulty="medium", source_pages=[1], from_excerpt=True,
+                     explanation="Light changes direction through a prism.")]
+    assets = [asset("old", old), asset("fallback", fallback)]
     errors = []
 
     def respond(route):
@@ -100,9 +103,15 @@ def run():
             expect(page.get_by_text("You recalled every card this round!")).to_be_visible()
             button("Practise full set").click()
             print(width, "passed")
+        page.get_by_label("Saved flashcard sets").select_option("fallback")
+        expect(page.locator(".deck-fallback")).to_be_visible()
+        button("Show answer").click()
+        expect(page.locator(".deck-explanation")).to_have_text(fallback[0]["explanation"])
+        layout()
         page.get_by_label("Saved flashcard sets").select_option("old")
+        expect(page.locator(".deck-fallback")).to_have_count(0)
         expect(page.get_by_text("Old question")).to_be_visible()
-        assert len(assets) == 2 and not errors, errors
+        assert len(assets) == 3 and not errors, errors
         browser.close()
 
 

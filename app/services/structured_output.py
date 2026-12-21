@@ -7,6 +7,10 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.runnables import Runnable
 
 
+class InvalidStudyOutput(ValueError):
+    """A generated study item failed a local quality check."""
+
+
 def passage_pages(passages: list[str]) -> set[int]:
     """Only the leading repository marker is trusted, never markers in PDF text."""
     return {
@@ -22,6 +26,6 @@ def invoke_output_chain(
     output_name: str,
 ) -> Any:
     try:
-        return client.invoke_chain(chain, values)
+        return client.invoke_chain(chain, values, name=output_name)
     except OutputParserException as error:
-        raise ValueError(f"Generated {output_name} failed validation") from error
+        raise InvalidStudyOutput(f"Generated {output_name} failed validation") from error

@@ -1,23 +1,99 @@
 """LangChain Gemini generation adapter and Google Gemini embedding client."""
 
+import logging
+import math
+import random
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
+import httpx
 from google.genai.errors import APIError
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 
 from app.config import settings
+from app.services.structured_output import InvalidStudyOutput
 
-_GENERATION_ERRORS = (APIError, ChatGoogleGenerativeAIError)
+log = logging.getLogger(__name__)
+_TRANSPORT_ERRORS = (httpx.TransportError,)
+try:
+    import httpx2
+except ImportError:
+    pass
+else:
+    _TRANSPORT_ERRORS += (httpx2.TransportError,)
+
+class EmptyResponse(Exception):
+    """No answer content was received before the model ended the response."""
+
+
+_OUTPUT_ERRORS = (OutputParserException, InvalidStudyOutput)
+_GENERATION_ERRORS = (APIError, ChatGoogleGenerativeAIError, EmptyResponse, *_TRANSPORT_ERRORS)
+_MAX_ATTEMPTS = min(3, max(1, settings.max_retries))
+
+
+def _retry_seconds(error: Exception) -> float | None:
+    """Read Google's RetryInfo or a numeric Retry-After without exposing the payload."""
+    response = getattr(error, "response", None)
+    raw = getattr(response, "headers", {}).get("retry-after")
+    data = getattr(error, "details", None)
+    if raw is None and isinstance(data, dict):
+        details = data.get("error", data)
+        if isinstance(details, dict):
+            for item in details.get("details", []) or []:
+                if isinstance(item, dict) and "retryDelay" in item:
+                    raw = str(item["retryDelay"]).removesuffix("s")
+                    break
+    if raw is None:
+        return None
+    try:
+        delay = float(raw)
+    except (ValueError, TypeError):
+        return math.inf
+    return delay if math.isfinite(delay) and delay >= 0 else math.inf
+
+
+def _retry(error: Exception, attempt: int, operation: str, *, started: bool = False) -> None:
+    # LangChain wraps Google's client errors, including rate limits.
+    cause = error.__cause__ if isinstance(error.__cause__, APIError) else error
+    code = getattr(cause, "code", None)
+    invalid = isinstance(error, _OUTPUT_ERRORS)
+    delay = _retry_seconds(cause)
+    transient = isinstance(error, (*_TRANSPORT_ERRORS, EmptyResponse)) or code in {408, 500, 502, 503, 504}
+    limited = code == 429
+    # One repair attempt for bad output. Never restart a visible answer or
+    # retry a quota error without a short explicit retry time.
+    retry = (
+        not started and attempt < _MAX_ATTEMPTS
+        and (transient or (limited and delay is not None) or (invalid and attempt == 1))
+        and (delay is None or delay <= 10)
+    )
+    log.warning("AI operation=%s attempt=%d failure=%s status=%s retry=%s",
+                operation, attempt, type(error).__name__, code, retry)
+    if retry:
+        time.sleep(max(delay or 0, 2 ** attempt) + random.uniform(0, 0.5))
+        return
+    if invalid:
+        raise error
+    if limited:
+        raise GeminiAPIError("AI usage limit reached. Please try again later.", status=429) from error
+    if transient:
+        raise GeminiAPIError("The Gemini model is temporarily unavailable. Please try again in a moment.",
+                             status=503) from error
+    raise GeminiAPIError("AI request rejected. Check CHAT_MODEL and model access.") from error
 
 
 class GeminiAPIError(RuntimeError):
     """A Gemini generation error with a user-facing, actionable message."""
+
+    def __init__(self, message: str, *, status: int = 502):
+        super().__init__(message)
+        self.status = status
 
 
 class GeminiClient:
@@ -82,51 +158,31 @@ class GeminiClient:
             and isinstance(block.get("text"), str)
         )
 
-    @staticmethod
-    def _api_error(error: Exception) -> GeminiAPIError:
-        model = settings.chat_model
-        if isinstance(error, APIError) and error.code in {400, 401, 403, 404}:
-            message = (
-                f"Gemini API rejected configured model {model!r} or its credentials. "
-                f"Check CHAT_MODEL, GEMINI_API_KEY, and model access."
-            )
-        elif isinstance(error, ChatGoogleGenerativeAIError):
-            message = (
-                f"Gemini API rejected a generation request for configured model "
-                f"{model!r}."
-            )
-        else:
-            message = (
-                "The Gemini model is temporarily unavailable. "
-                "Please try again in a moment."
-            )
-        return GeminiAPIError(message)
-
-    def _invoke_with_retry(self, operation: Callable[[], Any]) -> Any:
-        retries = max(1, settings.max_retries)
-        for attempt in range(retries):
+    def _invoke_with_retry(self, operation: Callable[[], Any], name: str = "generate") -> Any:
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
             try:
                 return operation()
-            except _GENERATION_ERRORS as error:
-                if attempt == retries - 1:
-                    raise self._api_error(error) from error
-                time.sleep((attempt + 1) * 3)
+            except (*_GENERATION_ERRORS, *_OUTPUT_ERRORS) as error:
+                _retry(error, attempt, name)
         raise RuntimeError("Gemini generation retry loop exited unexpectedly")
 
-    def invoke_chain(self, chain: Runnable, values: dict[str, Any]) -> Any:
-        return self._invoke_with_retry(lambda: chain.invoke(values))
+    def invoke_chain(self, chain: Runnable, values: dict[str, Any], *, name: str = "study") -> Any:
+        return self._invoke_with_retry(lambda: chain.invoke(values), name)
 
     def generate(self, **kwargs: Any) -> Any:
         messages, options = self._request(kwargs)
-        response = self._invoke_with_retry(
-            lambda: self._model.invoke(messages, **options)
-        )
-        return SimpleNamespace(text=self._text_from_content(response.content))
+        def invoke():
+            response = self._model.invoke(messages, **options)
+            text = self._text_from_content(response.content)
+            if not text.strip():
+                raise EmptyResponse()
+            return SimpleNamespace(text=text)
+
+        return self._invoke_with_retry(invoke)
 
     def stream(self, **kwargs: Any) -> Iterator[Any]:
         messages, options = self._request(kwargs)
-        retries = max(1, settings.max_retries)
-        for attempt in range(retries):
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
             emitted_text = False
             try:
                 for chunk in self._model.stream(messages, **options):
@@ -137,13 +193,11 @@ class GeminiClient:
                             or metadata.get("normalized_finish_reason") == "length"):
                         raise GeminiAPIError("Response length limit reached. Try a narrower question.")
                     text = self._text_from_content(chunk.content)
-                    if text:
+                    if text and (emitted_text or text.strip()):
                         emitted_text = True
                         yield SimpleNamespace(text=text)
                 if not emitted_text:
-                    raise GeminiAPIError("The AI returned no text. Please try again.")
+                    raise EmptyResponse()
                 return
             except _GENERATION_ERRORS as error:
-                if emitted_text or attempt == retries - 1:
-                    raise self._api_error(error) from error
-                time.sleep((attempt + 1) * 3)
+                _retry(error, attempt, "stream", started=emitted_text)

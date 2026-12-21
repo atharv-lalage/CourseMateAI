@@ -33,6 +33,7 @@ class Flashcard(BaseModel):
     answer: StudyText
     explanation: StudyText
     hint: StudyText | None = None
+    from_excerpt: bool = False
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     source_pages: list[int] = Field(min_length=1)
 
