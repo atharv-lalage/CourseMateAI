@@ -1,13 +1,51 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, Copy, FileText, Lightbulb, List, MessageSquarePlus, Sparkles } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import tutor from "./tutor.svg";
 
-const prompts = [
-  [FileText, "Summarize this PDF", "Give me a concise overview of these notes."],
-  [List, "Find key concepts", "What are the most important concepts?"],
-  [Lightbulb, "Explain simply", "Explain the hardest topic simply."],
-];
+const modes = {
+  tutor: {
+    name: "Tutor Mode", hint: "Learn step by step with examples from your notes.",
+    prompts: [
+      [FileText, "Summarize this PDF", "Give me a concise overview of these notes."],
+      [List, "Find key concepts", "What are the most important concepts?"],
+      [Lightbulb, "Explain simply", "Explain the hardest topic simply."],
+    ],
+  },
+  quick: {
+    name: "Quick Answer", hint: "Get a direct answer in a few sentences.",
+    prompts: [
+      [FileText, "In one sentence", "What is the main idea in one sentence?"],
+      [List, "Key terms", "Define the three most important terms briefly."],
+      [Lightbulb, "Quick comparison", "Compare two related concepts in a small table."],
+    ],
+  },
+  exam: {
+    name: "Exam Mode", hint: "Include the mark count to guide the depth of your answer.",
+    prompts: [
+      [FileText, "2-mark definition", "Define the main concept for 2 marks."],
+      [List, "5-mark answer", "Explain the main concept for 5 marks."],
+      [Lightbulb, "10-mark answer", "Discuss the main topic for 10 marks with examples."],
+    ],
+  },
+  revision: {
+    name: "Revision Mode", hint: "Review key points and test what you remember.",
+    prompts: [
+      [FileText, "Revision sheet", "Make a short revision sheet for these notes."],
+      [List, "Top five points", "List the five most important points to remember."],
+      [Lightbulb, "Test my recall", "Ask me three short recall questions without answers."],
+    ],
+  },
+};
+
+const markdownComponents = {
+  table: ({ children }) => (
+    <div className="chat-table" tabIndex={0} role="region" aria-label="Comparison">
+      <table>{children}</table>
+    </div>
+  ),
+};
 
 function CopyAnswer({ text }) {
   const [feedback, setFeedback] = useState("");
@@ -51,7 +89,8 @@ const ChatMessage = memo(function ChatMessage({ message, streaming }) {
         {!streaming && message.content && <CopyAnswer text={message.content} />}
       </div>
       <div className="assistant-content">
-        {message.content ? <ReactMarkdown disallowedElements={["img"]}>{message.content}</ReactMarkdown>
+        {message.content ? <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}
+          disallowedElements={["img"]}>{message.content}</ReactMarkdown>
           : <span className="chat-thinking" role="status">Reading your notes…</span>}
       </div>
       {pages.size > 0 && (
@@ -72,7 +111,7 @@ const ChatMessage = memo(function ChatMessage({ message, streaming }) {
   );
 });
 
-export default function ChatPanel({ messages, question, setQuestion, onSubmit, onNewChat, disabled, streaming }) {
+export default function ChatPanel({ messages, question, setQuestion, onSubmit, onNewChat, disabled, streaming, mode, onModeChange }) {
   const input = useRef(null);
   const feed = useRef(null);
   const follow = useRef(true);
@@ -117,18 +156,27 @@ export default function ChatPanel({ messages, question, setQuestion, onSubmit, o
   return (
     <div className="chat-layout">
       <section className="chat-panel" aria-label="PDF chat">
-        {messages.length > 0 && <div className="chat-heading">
-          <h2><Sparkles size={17} /> PDF chat</h2>
-          <button disabled={disabled} onClick={startChat}><MessageSquarePlus size={17} /> New chat</button>
-        </div>}
+        <div className="chat-heading">
+          <label className="learning-mode">
+            <Sparkles size={16} />
+            <select aria-label="Learning mode" value={mode} disabled={disabled}
+              onChange={event => onModeChange(event.target.value)}>
+              {Object.entries(modes).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}
+            </select>
+            <ChevronDown size={15} />
+          </label>
+          {messages.length > 0 && <button aria-label="New chat" disabled={disabled} onClick={startChat}>
+            <MessageSquarePlus size={17} /><span>New chat</span>
+          </button>}
+        </div>
         <div className="messages" ref={feed} onScroll={trackScroll} tabIndex={0} aria-label="Conversation" role="log" aria-busy={streaming}>
           {!messages.length && (
             <div className="chat-empty">
               <img src={tutor} alt="" />
               <h2>What would you like to learn?</h2>
-              <p>Ask about your PDF or try a question below.</p>
+              <p>{modes[mode].hint}</p>
               <div className="prompt-grid">
-                {prompts.map(([Icon, label, prompt]) =>
+                {modes[mode].prompts.map(([Icon, label, prompt]) =>
                   <button key={label} disabled={disabled} onClick={() => {
                     setQuestion(prompt);
                     input.current.focus();

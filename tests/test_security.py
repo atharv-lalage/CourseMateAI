@@ -146,10 +146,60 @@ def test_chat_stream_keeps_owner_and_saves_history(database, monkeypatch):
     path = f"/api/conversations/{chat}"
     body = {"conversation_id": chat, "question": "Thanks!"}
     assert b.post(path + "/messages", json=body).status_code == 404
-    assert a.post(path + "/messages", json=body).text == "You're welcome!"
+    response = a.post(path + "/messages", json=body)
+    assert response.text == "You're welcome!"
+    assert response.headers["X-Conversation-Title"] == "Thanks"
+    assert a.get(path).json()["title"] == "Thanks"
+    assert a.get("/api/conversations").json()[0]["title"] == "Thanks"
     messages = a.get(path).json()["messages"]
     assert sorted(m["content"] for m in messages) == ["Thanks!", "You're welcome!"]
     assert all(m["status"] == "completed" for m in messages)
+    followup = a.post(path + "/messages", json={**body, "question": "Hello!"})
+    assert "X-Conversation-Title" not in followup.headers
+    assert a.get(path).json()["title"] == "Thanks"
+
+
+def test_manual_rename_is_owner_only_and_survives_messages(database, monkeypatch):
+    from tests.test_api import FakeClient
+    monkeypatch.setattr(api, "GeminiClient", lambda: FakeClient("Welcome!"))
+    a, b = client(), client()
+    register(a, "first")
+    register(b, "second")
+    version = a.post("/api/documents", files={"file": ("notes.pdf", make_pdf("Notes"), "application/pdf")}).json()["id"]
+    chat = a.post("/api/conversations", json={"document_version_id": version}).json()["id"]
+    path = f"/api/conversations/{chat}"
+    assert b.patch(path, json={"title": "Other"}).status_code == 404
+    for title in ["", "   ", "New conversation", "a" * 513]:
+        assert a.patch(path, json={"title": title}).status_code == 422
+    assert a.patch(path, json={"title": "  Résumé   1 "}).json() == {"title": "Résumé 1"}
+    body = {"conversation_id": chat, "question": "Hello!"}
+    assert a.post(path + "/messages", json=body).status_code == 200
+    assert a.get(path).json()["title"] == "Résumé 1"
+    assert a.patch(path, json={"title": "Revision"}).status_code == 200
+    assert a.get("/api/conversations").json()[0]["title"] == "Revision"
+    assert len(a.get(path).json()["messages"]) == 2
+
+
+def test_old_placeholder_titles_are_read_only_and_scoped(database):
+    from app.db_models import ConversationRecord, MessageRecord
+    a, b = client(), client()
+    register(a, "first")
+    register(b, "second")
+    version = a.post("/api/documents", files={"file": ("notes.pdf", make_pdf("Sample course"), "application/pdf")}).json()["id"]
+    for title in ["New conversation", "My custom title"]:
+        a.post("/api/conversations", json={"document_version_id": version, "title": title})
+    with database() as db:
+        for chat in db.scalars(select(ConversationRecord)):
+            db.add(MessageRecord(conversation_id=chat.id, role="user", status="completed",
+                                 content="Can you explain TCP congestion control?"))
+        db.commit()
+    chats = a.get("/api/conversations").json()
+    assert {c["title"] for c in chats} == {"TCP congestion control", "My custom title"}
+    for chat in chats:
+        assert a.get("/api/conversations/" + chat["id"]).json()["title"] == chat["title"]
+    assert b.get("/api/conversations").json() == []
+    with database() as db:
+        assert "New conversation" in db.scalars(select(ConversationRecord.title)).all()
 
 
 def test_expired_session_and_unclaimed_data(database):
@@ -176,8 +226,8 @@ def test_generation_samples_last_page_and_protects_assets(database, monkeypatch)
         def __init__(self, client):
             pass
 
-        def generate(self, text):
-            seen.append(text)
+        def generate(self, passages):
+            seen.append("\n".join(passages))
             return Summary(title="Course", summary="Notes", key_topics=["Topic"],
                            difficulty="beginner", study_tips=["Read"])
 

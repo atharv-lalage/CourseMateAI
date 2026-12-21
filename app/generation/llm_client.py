@@ -62,7 +62,7 @@ class GeminiClient:
         messages.append(HumanMessage(content=contents))
 
         options: dict[str, Any] = {}
-        for name in ("response_mime_type", "response_schema"):
+        for name in ("response_mime_type", "response_schema", "max_output_tokens"):
             value = getattr(config, name, None)
             if value is not None:
                 options[name] = value
@@ -130,6 +130,12 @@ class GeminiClient:
             emitted_text = False
             try:
                 for chunk in self._model.stream(messages, **options):
+                    # The final chunk can carry only metadata. Never save a
+                    # truncated explanation as a completed answer.
+                    metadata = getattr(chunk, "response_metadata", {}) or {}
+                    if (metadata.get("finish_reason") == "MAX_TOKENS"
+                            or metadata.get("normalized_finish_reason") == "length"):
+                        raise GeminiAPIError("Response length limit reached. Try a narrower question.")
                     text = self._text_from_content(chunk.content)
                     if text:
                         emitted_text = True

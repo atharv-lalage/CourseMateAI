@@ -41,7 +41,7 @@ class Settings:
         os.getenv("RETRIEVAL_SIMILARITY_THRESHOLD", "0.35")
     )
     retrieval_neighbor_window: int = int(os.getenv("RETRIEVAL_NEIGHBOR_WINDOW", "1"))
-    prompt_version: str = os.getenv("PROMPT_VERSION", "v1")
+    prompt_version: str = os.getenv("PROMPT_VERSION", "v2")
 
 
 settings = Settings()

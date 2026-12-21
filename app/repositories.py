@@ -6,8 +6,8 @@ from uuid import UUID
 import numpy as np
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, joinedload
 
 from app.auth import current_user
 from app.db_models import (
@@ -335,7 +335,7 @@ class DocumentRepository:
     def list_conversations(
         self, document_version_id: Optional[object] = None
     ) -> list[ConversationRecord]:
-        statement = self.conversations.order_by(
+        statement = self.conversations.options(joinedload(ConversationRecord.version)).order_by(
             ConversationRecord.created_at.desc()
         )
         if document_version_id is not None:
@@ -343,6 +343,23 @@ class DocumentRepository:
                 ConversationRecord.document_version_id == UUID(str(document_version_id))
             )
         return list(self.session.scalars(statement))
+
+    def first_questions(self, conversation_ids: list[object]) -> dict[object, str]:
+        """Fetch only the first user message per owned legacy chat in one query."""
+        if not conversation_ids:
+            return {}
+        owned = self.conversations.with_only_columns(ConversationRecord.id).where(
+            ConversationRecord.id.in_(conversation_ids)
+        )
+        ranked = select(
+            MessageRecord.conversation_id, MessageRecord.content,
+            func.row_number().over(
+                partition_by=MessageRecord.conversation_id,
+                order_by=(MessageRecord.created_at, MessageRecord.id),
+            ).label("position"),
+        ).where(MessageRecord.role == "user", MessageRecord.conversation_id.in_(owned)).subquery()
+        rows = select(ranked.c.conversation_id, ranked.c.content).where(ranked.c.position == 1)
+        return dict(self.session.execute(rows).all())
 
     def delete_conversation(self, conversation_id: object) -> None:
         conversation = self.get_conversation(conversation_id)

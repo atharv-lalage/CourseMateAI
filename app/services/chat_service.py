@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 from app.generation.answer_service import AnswerService
+from app.generation.prompts import LearningMode
 from app.retrieval.retriever import Retriever
 from app.schemas import ChatResponse, SearchResult
 
@@ -13,13 +14,15 @@ class ChatService:
         self.answer_service = answer_service
 
     def answer(
-        self, question: str, *, version_id: str, history: str = "", k: int = 4
+        self, question: str, *, version_id: str, history: str = "", k: int = 4,
+        mode: LearningMode = "tutor",
     ) -> ChatResponse:
         sources = self.retriever.retrieve(question, version_id=version_id, k=k)
-        return self.answer_service.answer(question, sources, history)
+        return self.answer_service.answer(question, sources, history, mode=mode)
 
     def stream_answer(
-        self, question: str, *, version_id: str, history: str = "", k: int = 4
+        self, question: str, *, version_id: str, history: str = "", k: int = 4,
+        mode: LearningMode = "tutor",
     ) -> tuple[list[SearchResult], Iterator[str]]:
         sources = self.retriever.retrieve(question, version_id=version_id, k=k)
-        return sources, self.answer_service.stream_answer(question, sources, history)
+        return sources, self.answer_service.stream_answer(question, sources, history, mode=mode)

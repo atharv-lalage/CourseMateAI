@@ -10,6 +10,9 @@ from app.generation.llm_client import GeminiAPIError, GeminiClient
 from app.generation.prompts import (
     CASUAL_SYSTEM_INSTRUCTION,
     GROUNDING_SYSTEM_INSTRUCTION,
+    LearningMode,
+    MODE_INSTRUCTIONS,
+    MODE_TOKEN_LIMITS,
     REFUSAL_MESSAGE,
     casual_prompt,
     chat_prompt,
@@ -102,6 +105,9 @@ _FOLLOW_UP_REFERENCE = re.compile(
 _FOLLOW_UP_PHRASE = re.compile(
     r"^(?:and\s+)?(?:what|how)\s+about\b"
     r"|^(?:tell me more|explain further|elaborate|go deeper|expand on that)\b"
+    r"|^(?:i (?:don t|dont|do not|didn t|didnt) (?:understand|get it)|"
+    r"i (?:am|m) (?:still )?confused|explain (?:again|more simply)|"
+    r"give (?:me )?(?:an|another) example|make it simpler)\b"
 )
 
 
@@ -172,7 +178,8 @@ class AnswerService:
             raise RuntimeError(str(error)) from error
 
     def stream_answer(
-        self, question: str, sources: list[SearchResult], history: str = ""
+        self, question: str, sources: list[SearchResult], history: str = "",
+        *, mode: LearningMode = "tutor",
     ) -> Iterator[str]:
         if not sources:
             yield REFUSAL_MESSAGE
@@ -182,7 +189,8 @@ class AnswerService:
                 model=settings.chat_model,
                 contents=chat_prompt(format_context(sources), history, question),
                 config=types.GenerateContentConfig(
-                    system_instruction=GROUNDING_SYSTEM_INSTRUCTION,
+                    system_instruction=GROUNDING_SYSTEM_INSTRUCTION + "\n\n" + MODE_INSTRUCTIONS[mode],
+                    max_output_tokens=MODE_TOKEN_LIMITS[mode],
                 ),
             )
             for chunk in response:
@@ -192,10 +200,12 @@ class AnswerService:
             raise RuntimeError(str(error)) from error
 
     def answer(
-        self, question: str, sources: list[SearchResult], history: str = ""
+        self, question: str, sources: list[SearchResult], history: str = "",
+        *, mode: LearningMode = "tutor",
     ) -> ChatResponse:
-        content = self.validate_answer("".join(self.stream_answer(question, sources, history)))
+        content = self.validate_answer("".join(self.stream_answer(question, sources, history, mode=mode)))
         return ChatResponse(content, sources)
+
     @staticmethod
     def validate_answer(content: str) -> str:
         normalized = content.strip()

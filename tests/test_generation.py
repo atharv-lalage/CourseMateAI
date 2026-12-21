@@ -54,7 +54,7 @@ def test_grounded_prompt_separates_document_content() -> None:
     assert "What do operating systems manage?" in prompt
     assert "doc-page_12-chunk_0" not in prompt
     assert "Never include" in GROUNDING_SYSTEM_INSTRUCTION
-    assert "The answer is" in prompt
+    assert "The answer is" not in prompt
     assert REFUSAL_MESSAGE in GROUNDING_SYSTEM_INSTRUCTION
 
 
@@ -64,6 +64,11 @@ def test_query_rewriting_uses_conversation_history() -> None:
     assert answer_service.rewrite_query("What does the second one mean?", "USER: Explain two concepts.") == (
         "what does the second concept mean?"
     )
+
+
+def test_confused_student_follow_up_uses_previous_topic() -> None:
+    service = AnswerService(FakeClient("Explain refraction simply"))
+    assert service.rewrite_query("I don't understand", "USER: What is refraction?") == "Explain refraction simply"
 
 
 def test_standalone_follow_up_does_not_make_a_rewrite_call() -> None:

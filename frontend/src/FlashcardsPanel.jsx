@@ -13,7 +13,7 @@ function DeckSetup({ count, setCount, disabled, generating, onGenerate, onCancel
       <div>
         <span className="eyebrow"><Layers size={16} /> Practice</span>
         <h2>Create flashcards</h2>
-        <p>Turn your PDF into questions you can answer at your own pace.</p>
+        <p>Recall the answer, check the explanation and practise the cards you missed.</p>
         <fieldset disabled={disabled}>
           <legend>Number of cards</legend>
           <div className="deck-count">
@@ -54,8 +54,33 @@ function Practice({ cards }) {
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [list, setList] = useState(false);
+  const [ratings, setRatings] = useState({});
+  const [finished, setFinished] = useState(false);
   const card = cards[order[index]];
-  const last = index === cards.length - 1;
+  const last = index === order.length - 1;
+  const missed = order.filter(id => ratings[id] === "again");
+  const rated = Object.keys(ratings).length;
+
+  function startRound(ids) {
+    setOrder(ids);
+    setRatings({});
+    setFinished(false);
+    goTo(0);
+  }
+
+  function rate(choice) {
+    const updated = { ...ratings, [order[index]]: choice };
+    setRatings(updated);
+    // Include skipped cards, even after shuffling or going back.
+    for (let step = 1; step < order.length; step++) {
+      const next = (index + step) % order.length;
+      if (!updated[order[next]]) {
+        goTo(next);
+        return;
+      }
+    }
+    setFinished(true);
+  }
 
   function goTo(position) {
     setIndex(position);
@@ -68,16 +93,29 @@ function Practice({ cards }) {
       const j = Math.floor(Math.random() * (i + 1));
       [next[i], next[j]] = [next[j], next[i]];
     }
-    if (next[0] === order[index]) [next[0], next[1]] = [next[1], next[0]];
+    const fresh = next.findIndex(id => !ratings[id] && id !== order[index]);
+    const first = fresh >= 0 ? fresh : next.findIndex(id => !ratings[id]);
+    [next[0], next[first]] = [next[first], next[0]];
     setOrder(next);
     goTo(0);
+  }
+
+  if (finished) {
+    return <div className="deck-study deck-results">
+      <h3 role="status">{missed.length ? "Round complete" : "You recalled every card this round!"}</h3>
+      <p>{order.length - missed.length} of {order.length} marked “Got it”</p>
+      {missed.length > 0 && <button className="primary-button" onClick={() => startRound(missed)}>
+        <RotateCcw size={16} /> Review missed ({missed.length})
+      </button>}
+      <button onClick={() => startRound(cards.map((_, i) => i))}>Practise full set</button>
+    </div>;
   }
 
   return (
     <div className="deck-study">
       <div className="deck-tools">
-        <strong aria-live="polite">{list ? `${cards.length} cards` : `Card ${index + 1} of ${cards.length}`}</strong>
-        {!list && <button onClick={shuffle} disabled={cards.length < 2} aria-label="Shuffle cards" title="Shuffle cards">
+        <strong aria-live="polite">{list ? `${order.length} cards` : `Card ${index + 1} of ${order.length}`}</strong>
+        {!list && <button onClick={shuffle} disabled={order.length < 2} aria-label="Shuffle cards" title="Shuffle cards">
           <Shuffle size={17} /><span>Shuffle</span>
         </button>}
         <button onClick={() => setList(!list)}>
@@ -91,27 +129,43 @@ function Practice({ cards }) {
               <CardInfo card={cards[i]} />
               <h3>{cards[i].question}</h3>
               <p>{cards[i].answer}</p>
+              {cards[i].explanation && <p><strong>Explanation</strong> {cards[i].explanation}</p>}
             </article>
           ))}
         </div>
       ) : (
         <>
-          <div aria-hidden="true" className="deck-track"><div style={{ width: `${100 * (index + 1) / cards.length}%` }} /></div>
+          <div aria-hidden="true" className="deck-track"><div style={{ width: `${100 * (index + 1) / order.length}%` }} /></div>
           <button className={`deck-face ${revealed ? "revealed" : ""}`} onClick={() => setRevealed(!revealed)}
             aria-pressed={revealed} aria-label={revealed ? "Show question" : "Show answer"} aria-describedby="deck-content">
             <CardInfo card={card} />
             <span className="deck-content" id="deck-content" aria-live="polite">
               <span className="eyebrow">{revealed ? "Answer" : "Question"}</span>
               <span key={order[index] + "-" + revealed}>{revealed ? card.answer : card.question}</span>
+              {revealed && card.explanation && <span className="deck-explanation">{card.explanation}</span>}
             </span>
             <span className="deck-flip"><RotateCw size={16} />{revealed ? "Show question" : "Show answer"}</span>
           </button>
-          <div className="deck-nav">
+          {!revealed && card.hint && <details className="deck-hint" key={order[index]}>
+            <summary>Need a hint?</summary>
+            <p>{card.hint}</p>
+          </details>}
+          {revealed && <div className="deck-rating" role="group" aria-label="How did you do?">
+            <button onClick={() => rate("again")} aria-pressed={ratings[order[index]] === "again"}>Review again</button>
+            <button onClick={() => rate("known")} aria-pressed={ratings[order[index]] === "known"}>Got it</button>
+          </div>}
+          {order.length > 1 && <div className="deck-nav">
             <button disabled={!index} onClick={() => goTo(index - 1)}><ArrowLeft size={18} /> Previous</button>
             <button className="primary-button" onClick={() => goTo(last ? 0 : index + 1)}>
-              {last ? <>Restart <RotateCcw size={17} /></> : <>Next <ArrowRight size={18} /></>}
+              {last ? <>First card <RotateCcw size={17} /></> : <>Next <ArrowRight size={18} /></>}
             </button>
-          </div>
+          </div>}
+          <p className="deck-progress" aria-live="polite">
+            {rated
+              ? `${rated - missed.length} recalled · ${missed.length} to review · ${order.length - rated} unrated`
+              : "Rate each answer to review missed cards at the end."}
+          </p>
+          {order.length < cards.length && <button className="deck-full" onClick={() => startRound(cards.map((_, i) => i))}>Practise full set</button>}
         </>
       )}
     </div>

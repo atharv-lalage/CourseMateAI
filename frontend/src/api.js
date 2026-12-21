@@ -70,20 +70,31 @@ export async function getConversation(conversationId) {
   return (await request(`/conversations/${conversationId}`)).json();
 }
 
+export async function renameConversation(conversationId, title) {
+  const response = await request(`/conversations/${conversationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  return response.json();
+}
+
 export async function deleteConversation(conversationId) {
   await request(`/conversations/${conversationId}`, { method: "DELETE" });
 }
 
-export async function sendMessage(conversationId, question, onToken) {
+export async function sendMessage(conversationId, question, onToken, mode = "tutor", onTitle) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 120000);
   try {
     const response = await request(`/conversations/${conversationId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversation_id: conversationId, question }),
+      body: JSON.stringify({ conversation_id: conversationId, question, mode }),
       signal: controller.signal,
     });
+    const title = response.headers.get("X-Conversation-Title");
+    if (title) onTitle?.(decodeURIComponent(title));
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let answer = "";

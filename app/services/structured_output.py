@@ -1,9 +1,18 @@
 """Helpers for invoking parser-backed structured output chains."""
 
+import re
 from typing import Any
 
 from langchain_core.exceptions import OutputParserException
 from langchain_core.runnables import Runnable
+
+
+def passage_pages(passages: list[str]) -> set[int]:
+    """Only the leading repository marker is trusted, never markers in PDF text."""
+    return {
+        int(match[1]) for passage in passages
+        if (match := re.match(r"\[Document page ([1-9]\d*)\]\n", passage))
+    }
 
 
 def invoke_output_chain(

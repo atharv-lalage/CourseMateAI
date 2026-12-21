@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, FileText, Layers, LayoutDashboard, ArrowUpRight, LogOut, Plus, FolderOpen, MessageCircle, RefreshCw, Sparkles, Trash2, Upload, WandSparkles, ClipboardCheck, Eye, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { BookOpen, FileText, Layers, LayoutDashboard, ArrowUpRight, LogOut, Plus, FolderOpen, MessageCircle, RefreshCw, Sparkles, Trash2, Upload, WandSparkles, ClipboardCheck, Eye, X, PanelLeftClose, PanelLeftOpen, ChevronDown, Pencil } from "lucide-react";
 import tutor from "./tutor.svg";
 import QuizPanel from "./QuizPanel";
 import FlashcardsPanel from "./FlashcardsPanel";
 import SummaryPanel from "./SummaryPanel";
 import ChatPanel from "./ChatPanel";
-import { createConversation, deleteConversation, deleteDocument, documentFileUrl, generateFlashcards, generateQuiz, generateSummary, getConversation, listAssets, listConversations, listDocuments, listVersions, scoreQuiz, sendMessage, uploadDocument } from "./api";
+import { createConversation, deleteConversation, deleteDocument, documentFileUrl, generateFlashcards, generateQuiz, generateSummary, getConversation, listAssets, listConversations, listDocuments, listVersions, renameConversation, scoreQuiz, sendMessage, uploadDocument } from "./api";
 
 function getStoredPreference(name) {
   const key = `coursemateai.${name}`;
@@ -33,6 +33,16 @@ const studyTools = [
   { id: "quiz", name: "Quiz", Icon: ClipboardCheck, hint: "Test your knowledge and see your score." },
 ];
 
+function PdfUpload({ children, ...props }) {
+  const limitsId = useId();
+  return (
+    <div className="pdf-upload">
+      <button type="button" {...props} aria-describedby={limitsId}>{children}</button>
+      <small id={limitsId}>Max 5 MB · 100 pages</small>
+    </div>
+  );
+}
+
 function App({ account, onLogout }) {
   const [connection, setConnection] = useState("Connecting");
   const [documents, setDocuments] = useState([]);
@@ -42,9 +52,11 @@ function App({ account, onLogout }) {
   const [messages, setMessages] = useState([]);
   const [conversationId, setConversationId] = useState(null);
   const [conversations, setConversations] = useState([]);
+  const [rename, setRename] = useState(null);
   const [pinnedVersion, setPinnedVersion] = useState(null);
   const [newVersionNotice, setNewVersionNotice] = useState(null);
   const [question, setQuestion] = useState("");
+  const [learningMode, setLearningMode] = useState("tutor");
   const [tab, setTab] = useState(() => getStoredPreference("tab") || "chat");
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +98,15 @@ function App({ account, onLogout }) {
     const active = conversations.find((item) => item.id === conversationId);
     return documents.find((doc) => doc.document_id === active?.document_id);
   }, [documents, selectedId, conversations, conversationId]);
+
+  const chatsByDocument = useMemo(() => {
+    const groups = new Map();
+    for (const chat of conversations) {
+      if (!groups.has(chat.document_id)) groups.set(chat.document_id, []);
+      groups.get(chat.document_id).push(chat);
+    }
+    return groups;
+  }, [conversations]);
 
   const latestVersion = selected
     ? (versions[selected.document_id] || []).find((version) => version.is_current)
@@ -289,10 +310,7 @@ function App({ account, onLogout }) {
     if (!latestVersion) return;
     setBusy(true); setError("");
     try {
-      const conversation = await createConversation(
-        latestVersion.id,
-        `New chat - ${latestVersion.name || latestVersion.filename} v${latestVersion.version_number}`,
-      );
+      const conversation = await createConversation(latestVersion.id);
       setConversations((current) => [conversation, ...current]);
       setConversationId(conversation.id);
       setPinnedVersion(conversation);
@@ -332,6 +350,21 @@ function App({ account, onLogout }) {
     }
   }
 
+  async function saveTitle(event) {
+    event.preventDefault();
+    if (locked || !rename.title.trim()) return;
+    setBusy(true);
+    try {
+      const { title } = await renameConversation(rename.id, rename.title.trim());
+      setConversations(items => items.map(item => item.id === rename.id ? { ...item, title } : item));
+      setRename(null);
+    } catch (err) {
+      setRename({ ...rename, error: err.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDeleteConversation(conversation, event) {
     event.stopPropagation();
     if (!window.confirm(`Delete conversation "${conversation.title}"?`)) return;
@@ -340,7 +373,7 @@ function App({ account, onLogout }) {
       const remaining = conversations.filter((item) => item.id !== conversation.id);
       setConversations(remaining);
       if (conversation.id === conversationId) {
-        const next = remaining[0];
+        const next = remaining.find(item => item.document_id === conversation.document_id);
         setConversationId(next?.id || null);
         setSelectedId(next?.document_version_id || selectedId);
         setMessages([]);
@@ -379,7 +412,11 @@ function App({ account, onLogout }) {
       }
       const result = await sendMessage(activeConversationId, prompt, (answer) => setMessages((current) => {
         const next = [...current]; next[next.length - 1] = { role: "assistant", content: answer }; return next;
-      }));
+      }), learningMode, title => {
+        setConversations(items => items.map(item =>
+          item.id === activeConversationId ? { ...item, title } : item
+        ));
+      });
       setConversationId(result.conversationId || activeConversationId);
       setMessages((current) => {
         const next = [...current];
@@ -477,48 +514,83 @@ function App({ account, onLogout }) {
         </button>
         {mobile && <button className="icon-button" aria-label="Close notes sidebar" onClick={() => drawer.current.close()}><X /></button>}
       </div>
-      <button className="upload-button" disabled={locked} onClick={() => pickPdf()}><Plus size={19} /> Upload PDF</button>
+      <PdfUpload className="upload-button" disabled={locked} onClick={() => pickPdf()}><Plus size={19} /> Upload PDF</PdfUpload>
       <div className="library-scroll">
         <h2 className="sidebar-section-label">Your notes <span>{documents.length}</span></h2>
         {!documents.length && <p className="empty-sidebar">Your PDFs will appear here.</p>}
-        {documents.filter(doc => doc.is_current !== false).map(doc => (
-          <div key={doc.document_id}>
-            <div className="document-row">
-              <button disabled={locked} className={`document-item ${!dashboard && doc.document_id === selected?.document_id ? "selected" : ""}`} onClick={() => openDocument(doc)}>
-                <FileText size={18} /><span><b>{doc.name || doc.filename}</b><small>Current · {doc.page_count} pages</small></span>
-              </button>
-              <button className="item-delete-button" disabled={locked} onClick={() => handleDeleteDocument(doc)}
-                title={`Delete ${doc.name || doc.filename}`} aria-label={`Delete ${doc.name || doc.filename}`}><Trash2 size={16} /></button>
+        {documents.filter(doc => doc.is_current !== false).map(doc => {
+          const chats = chatsByDocument.get(doc.document_id) || [];
+          const name = doc.name || doc.filename;
+          return (
+            <div key={doc.document_id} className="document-group" role="group" aria-label={name}>
+              <div className="document-row">
+                <button disabled={locked} className={`document-item ${!dashboard && doc.document_id === selected?.document_id ? "selected" : ""}`} onClick={() => openDocument(doc)}>
+                  <FileText size={18} /><span><b>{doc.name || doc.filename}</b><small>Current · {doc.page_count} pages</small></span>
+                </button>
+                <button className="item-delete-button" disabled={locked} onClick={() => handleDeleteDocument(doc)}
+                  title={`Delete ${doc.name || doc.filename}`} aria-label={`Delete ${doc.name || doc.filename}`}><Trash2 size={16} /></button>
+              </div>
+              {versions[doc.document_id]?.length > 1 && <div className="version-list">
+                {versions[doc.document_id].map(version =>
+                  <button key={version.id} disabled={locked} className={version.id === selectedId ? "version-item selected" : "version-item"}
+                    onClick={() => openDocument(version)}>Version {version.version_number}{version.is_current ? " · Current" : ""}</button>)}
+              </div>}
+              {chats.length > 0 && (
+                <details className="document-chats" open key={chats[0].id}>
+                  <summary>
+                    <ChevronDown size={14} /> Conversations <span>{chats.length}</span>
+                  </summary>
+                  {chats.map(conversation => rename?.id === conversation.id ? (
+                    <form key={conversation.id} className="rename-chat" onSubmit={saveTitle}
+                      onKeyDown={event => {
+                        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          if (!locked) setRename(null);
+                        }
+                      }}>
+                      <input aria-label="Conversation title" autoFocus maxLength={512} disabled={locked}
+                        onFocus={event => event.target.select()} value={rename.title}
+                        onChange={event => setRename({ id: conversation.id, title: event.target.value })} />
+                      {rename.error && <small role="alert">{rename.error}</small>}
+                      <button type="button" disabled={locked} onClick={() => setRename(null)}>Cancel</button>
+                      <button type="submit" className="primary-button" disabled={locked || !rename.title.trim()}>Save</button>
+                    </form>
+                  ) : (
+                    <div className="conversation-row" key={conversation.id}>
+                      <button disabled={locked} title={conversation.title} className={`conversation-item ${!dashboard && conversation.id === conversationId ? "selected" : ""}`}
+                        onClick={() => {
+                          drawer.current?.close();
+                          setHome(false);
+                          setTab("chat");
+                          if (conversation.id !== conversationId) {
+                            setMessages([]);
+                            setQuestion("");
+                            setError("");
+                            setSelectedId(conversation.document_version_id);
+                            setPinnedVersion(conversation);
+                            setConversationId(conversation.id);
+                          }
+                        }}>
+                        <MessageCircle size={15} />
+                        <span>
+                          <b>{conversation.title}</b>
+                          <small>Version {conversation.version_number}{conversation.created_at && " · " + new Date(conversation.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small>
+                        </span>
+                      </button>
+                      <button className="rename-button" disabled={locked} title="Rename conversation"
+                        aria-label={`Rename ${conversation.title}`}
+                        onClick={() => setRename({ id: conversation.id, title: conversation.title })}>
+                        <Pencil size={15} />
+                      </button>
+                      <button className="item-delete-button" disabled={locked} onClick={event => handleDeleteConversation(conversation, event)}
+                        title={`Delete ${conversation.title} from ${name}`} aria-label={`Delete ${conversation.title} from ${name}`}><Trash2 size={16} /></button>
+                    </div>
+                  ))}
+                </details>
+              )}
             </div>
-            {versions[doc.document_id]?.length > 1 && <div className="version-list">
-              {versions[doc.document_id].map(version =>
-                <button key={version.id} disabled={locked} className={version.id === selectedId ? "version-item selected" : "version-item"}
-                  onClick={() => openDocument(version)}>Version {version.version_number}{version.is_current ? " · Current" : ""}</button>)}
-            </div>}
-          </div>
-        ))}
-        <h2 className="sidebar-section-label">Conversations <span>{conversations.length}</span></h2>
-        {!conversations.length && <p className="empty-sidebar">No saved chats yet.</p>}
-        {conversations.map(conversation => (
-          <div className="conversation-row" key={conversation.id}>
-            <button disabled={locked} className={`conversation-item ${!dashboard && conversation.id === conversationId ? "selected" : ""}`}
-              onClick={() => {
-                drawer.current?.close();
-                setHome(false);
-                setTab("chat");
-                if (conversation.id !== conversationId) {
-                  setMessages([]);
-                  setQuestion("");
-                  setError("");
-                  setConversationId(conversation.id);
-                }
-              }}>
-              <MessageCircle size={17} /><span><b>{conversation.title}</b><small>Version {conversation.version_number}</small></span>
-            </button>
-            <button className="item-delete-button" disabled={locked} onClick={event => handleDeleteConversation(conversation, event)}
-              title={`Delete ${conversation.title}`} aria-label={`Delete ${conversation.title}`}><Trash2 size={16} /></button>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="sidebar-footer"><span className="profile-initial">{account.email?.[0]?.toUpperCase() || "C"}</span><span>{account.email}</span></div>
     </>
@@ -558,7 +630,7 @@ function App({ account, onLogout }) {
                 <h1>{selected ? "Welcome back!" : "Ready to study?"}</h1>
                 <p>{selected ? "Pick up where you left off or upload a new PDF." : "Upload a text PDF to turn your notes into a personal study guide."}</p>
                 {selected ? <button className="primary-button" onClick={() => openTool(tab)}>Continue studying <ArrowUpRight size={18} /></button>
-                  : <button className="primary-button" disabled={locked} onClick={() => pickPdf()}><Upload size={18} /> Upload your first PDF</button>}
+                  : <PdfUpload className="primary-button" disabled={locked} onClick={() => pickPdf()}><Upload size={18} /> Upload your first PDF</PdfUpload>}
               </div>
               <img src={tutor} alt="" />
             </div>
@@ -575,7 +647,7 @@ function App({ account, onLogout }) {
             {documents.length > 0 && <>
               <div className="library-title">
                 <h2>Your notes</h2>
-                <button disabled={locked} onClick={() => pickPdf()}><Plus size={16} /> Upload PDF</button>
+                <PdfUpload disabled={locked} onClick={() => pickPdf()}><Plus size={16} /> Upload PDF</PdfUpload>
               </div>
               <div className="note-grid">
                 {documents.map(doc => <button disabled={locked} key={doc.id} onClick={() => openDocument(doc)}>
@@ -600,6 +672,8 @@ function App({ account, onLogout }) {
               </nav>
               {tab === "chat" && (
                 <ChatPanel
+                  mode={learningMode}
+                  onModeChange={setLearningMode}
                   key={selected.id}
                   messages={messages}
                   question={question}
@@ -659,7 +733,7 @@ function App({ account, onLogout }) {
               </div>
               {pdfError ? <div className="pdf-missing">
                 <Eye size={28} /><h3>PDF preview unavailable</h3><p>{pdfError}</p>
-                <button className="primary-button" onClick={() => pickPdf()} disabled={locked}><Upload size={15} /> Re-upload PDF</button>
+                <PdfUpload className="primary-button" onClick={() => pickPdf()} disabled={locked}><Upload size={15} /> Re-upload PDF</PdfUpload>
               </div> : <iframe className="pdf-viewer" title={`Preview of ${selected.filename}`} src={documentFileUrl(selected.id)} />}
             </aside>
           </section>

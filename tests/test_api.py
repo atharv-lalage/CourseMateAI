@@ -2,6 +2,9 @@ import asyncio
 from types import SimpleNamespace
 
 from fastapi.responses import StreamingResponse
+import pytest
+from pydantic import ValidationError
+from app.generation.prompts import GROUNDING_SYSTEM_INSTRUCTION, MODE_INSTRUCTIONS, MODE_TOKEN_LIMITS
 
 from app.api import _unique_sources
 from app import api
@@ -27,6 +30,7 @@ class FakeRepository:
     def __init__(self) -> None:
         self.conversation = SimpleNamespace(
             id="conversation-id",
+            title="New conversation",
             document_id="document-id",
             document_version_id="pinned-version-id",
         )
@@ -149,8 +153,14 @@ def test_unique_sources_collapses_chunks_from_same_page() -> None:
     assert [source.page_number for source in unique] == [9, 11]
 
 
+def test_unknown_learning_mode_is_rejected():
+    with pytest.raises(ValidationError, match="mode"):
+        ChatRequest(conversation_id="c", question="Explain TCP", mode="unknown")
+
+
+@pytest.mark.parametrize("mode", [None, "tutor", "quick", "exam", "revision"])
 def test_chat_streams_grounded_answer_from_conversation_pinned_version(
-    monkeypatch,
+    monkeypatch, mode,
 ) -> None:
     repository = FakeRepository()
     client = FakeClient()
@@ -191,6 +201,7 @@ def test_chat_streams_grounded_answer_from_conversation_pinned_version(
         ChatRequest(
             conversation_id="conversation-id",
             question="Explain TCP retransmission.",
+            **({"mode": mode} if mode else {}),
         ),
     )
     answer = asyncio.run(_read_response(response))
@@ -201,6 +212,11 @@ def test_chat_streams_grounded_answer_from_conversation_pinned_version(
     assert repository.chunk_text_requests == []
     assert client.generate_calls == []
     assert "Explain TCP retransmission." in client.stream_calls[0]["contents"]
+    assert len(client.stream_calls) == 1
+    config = client.stream_calls[0]["config"]
+    assert GROUNDING_SYSTEM_INSTRUCTION in config.system_instruction
+    assert MODE_INSTRUCTIONS[mode or "tutor"] in config.system_instruction
+    assert config.max_output_tokens == MODE_TOKEN_LIMITS[mode or "tutor"]
     assert '"page_number": 4' in response.headers["X-Citations"]
     assert repository.persisted_sources == [(sources, 3)]
 

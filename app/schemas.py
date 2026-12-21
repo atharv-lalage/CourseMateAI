@@ -1,9 +1,9 @@
 """Shared data contracts used across application layers."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 @dataclass(frozen=True)
@@ -25,27 +25,52 @@ class ChatResponse:
     sources: list[SearchResult] = field(default_factory=list)
 
 
+StudyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class Flashcard(BaseModel):
-    question: str = Field(min_length=1)
-    answer: str = Field(min_length=1)
+    question: StudyText
+    answer: StudyText
+    explanation: StudyText
+    hint: StudyText | None = None
     difficulty: Literal["easy", "medium", "hard"] = "medium"
-    source_pages: list[int] = Field(default_factory=list, min_length=1)
+    source_pages: list[int] = Field(min_length=1)
 
 
 class Summary(BaseModel):
-    title: str = Field(min_length=1)
-    summary: str = Field(min_length=1)
-    key_topics: list[str] = Field(min_length=1)
+    title: StudyText
+    summary: StudyText
+    key_topics: list[StudyText] = Field(min_length=1)
     difficulty: Literal["beginner", "intermediate", "advanced"] = "intermediate"
-    study_tips: list[str] = Field(min_length=1)
+    study_tips: list[StudyText] = Field(min_length=1)
+
+
+class Concept(BaseModel):
+    title: StudyText
+    explanation: StudyText
+    example: StudyText | None = None
+    source_pages: list[int] = Field(default_factory=list)
+
+
+class RecallQuestion(BaseModel):
+    question: StudyText
+    answer: StudyText
+
+
+class StudyGuide(Summary):
+    concepts: list[Concept] = Field(min_length=1, max_length=6)
+    self_check: list[RecallQuestion] = Field(min_length=1, max_length=4)
 
 
 class QuizQuestion(BaseModel):
-    question: str = Field(min_length=1)
+    question: StudyText
     question_type: Literal["multiple_choice", "short_answer"]
-    options: list[str] = Field(default_factory=list)
-    correct_answer: str = Field(min_length=1)
-    explanation: str = Field(min_length=1)
+    options: list[StudyText] = Field(default_factory=list)
+    correct_answer: StudyText
+    explanation: StudyText
+    topic: StudyText | None = None
+    common_mistake: StudyText | None = None
+    accepted_answers: list[StudyText] = Field(default_factory=list, max_length=5)
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     source_pages: list[int] = Field(default_factory=list, min_length=1)
 

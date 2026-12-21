@@ -21,7 +21,7 @@ from app.database import SessionLocal
 from app.db_models import MessageRecord
 from app.generation.answer_service import AnswerService
 from app.generation.llm_client import GeminiAPIError, GeminiClient
-from app.generation.prompts import REFUSAL_MESSAGE
+from app.generation.prompts import LearningMode, REFUSAL_MESSAGE
 from app.config import settings
 from app.ingestion.pipeline import (
     calculate_document_hash,
@@ -34,6 +34,7 @@ from app.retrieval.retriever import Retriever
 from app.services.flashcard_service import FlashcardService
 from app.services.quiz_service import QuizService
 from app.services.summary_service import SummaryService
+from app.services.conversation_titles import is_placeholder, question_title
 from app.schemas import Quiz, QuizScore, QuizSubmission
 from app.schemas import SearchResult
 
@@ -56,11 +57,16 @@ async def invalid_identifier(request, exc):
 class ChatRequest(BaseModel):
     conversation_id: str = Field(min_length=1)
     question: str = Field(min_length=1, max_length=4000)
+    mode: LearningMode = "tutor"
 
 
 class ConversationCreateRequest(BaseModel):
     document_version_id: str
     title: str = Field(default="New conversation", min_length=1, max_length=512)
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=512)
 
 
 class FlashcardRequest(BaseModel):
@@ -106,13 +112,13 @@ def _unique_sources(sources: list[SearchResult]) -> list[SearchResult]:
     return unique
 
 
-def _conversation_response(conversation: Any) -> dict[str, Any]:
+def _conversation_response(conversation: Any, first_question: str = "") -> dict[str, Any]:
     version = conversation.version
     return {
         "id": str(conversation.id),
         "document_id": str(version.document_id),
         "document_version_id": str(version.id),
-        "title": conversation.title,
+        "title": question_title(first_question) if first_question and is_placeholder(conversation.title) else conversation.title,
         "version_number": version.version_number,
         "created_at": conversation.created_at.isoformat()
         if conversation.created_at
@@ -191,12 +197,10 @@ def list_conversations(
 ) -> list[dict[str, Any]]:
     try:
         with SessionLocal() as session:
-            return [
-                _conversation_response(conversation)
-                for conversation in DocumentRepository(session).list_conversations(
-                    document_version_id
-                )
-            ]
+            repository = DocumentRepository(session)
+            chats = repository.list_conversations(document_version_id)
+            questions = repository.first_questions([c.id for c in chats if is_placeholder(c.title)])
+            return [_conversation_response(c, questions.get(c.id, "")) for c in chats]
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Invalid request or resource unavailable.") from error
 
@@ -208,12 +212,25 @@ def get_conversation(conversation_id: str) -> dict[str, Any]:
         conversation = repository.get_conversation(conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation was not found.")
-        response = _conversation_response(conversation)
-        response["messages"] = [
-            _message_response(message)
-            for message in repository.list_messages(conversation.id)
-        ]
+        messages = repository.list_messages(conversation.id)
+        first = next((m.content for m in messages if m.role == "user"), "")
+        response = _conversation_response(conversation, first)
+        response["messages"] = [_message_response(message) for message in messages]
         return response
+
+
+@app.patch("/api/conversations/{conversation_id}")
+def rename_conversation(conversation_id: str, request: ConversationRenameRequest) -> dict[str, str]:
+    title = " ".join(request.title.split())
+    if not title or "\x00" in title or is_placeholder(title):
+        raise HTTPException(status_code=422, detail="Choose a title other than the default chat name.")
+    with SessionLocal() as session:
+        conversation = DocumentRepository(session).get_conversation(conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation was not found.")
+        conversation.title = title
+        session.commit()
+    return {"title": title}
 
 
 @app.delete("/api/conversations/{conversation_id}", status_code=204)
@@ -405,6 +422,10 @@ def _stream_chat(
         history = repository.get_conversation_history(conversation.id)
         conversation_id = str(conversation.id)
         document_version = pinned_document.version_number
+        title_headers = {}
+        if not history and is_placeholder(conversation.title):
+            conversation.title = question_title(request.question)
+            title_headers["X-Conversation-Title"] = quote(conversation.title, safe="")
         repository.add_message(
             conversation.id,
             "user",
@@ -469,6 +490,7 @@ def _stream_chat(
                 "X-Source-Count": "0",
                 "X-Citations": "[]",
                 "X-Conversation-Id": conversation_id,
+                **title_headers,
             },
         )
     try:
@@ -509,7 +531,7 @@ def _stream_chat(
         completed = False
         failed = False
         try:
-            for token in answer_service.stream_answer(request.question, sources, history):
+            for token in answer_service.stream_answer(request.question, sources, history, mode=request.mode):
                 emitted += token
                 yield token
             completed = True
@@ -567,6 +589,7 @@ def _stream_chat(
                 ]
             ),
             "X-Conversation-Id": conversation_id,
+            **title_headers,
         },
     )
 
@@ -584,7 +607,7 @@ def send_conversation_message(
 def summary(document_id: str) -> Any:
     client, notes = _generation_inputs(document_id)
     try:
-        result = SummaryService(client).generate("\n\n".join(notes))
+        result = SummaryService(client).generate(notes)
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
     with SessionLocal() as session:
@@ -596,7 +619,7 @@ def summary(document_id: str) -> Any:
 def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, Any]]:
     client, notes = _generation_inputs(document_id)
     try:
-        cards = FlashcardService(client).generate("\n\n".join(notes), request.count)
+        cards = FlashcardService(client).generate(notes, request.count)
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
     with SessionLocal() as session:
@@ -612,7 +635,7 @@ def flashcards(document_id: str, request: FlashcardRequest) -> list[dict[str, An
 def quiz(document_id: str, request: QuizRequest) -> Quiz:
     client, notes = _generation_inputs(document_id)
     try:
-        result = QuizService(client).generate("\n\n".join(notes), request.count)
+        result = QuizService(client).generate(notes, request.count)
     except (ValueError, GeminiAPIError) as error:
         raise HTTPException(status_code=502, detail="AI service unavailable. Please try again.") from error
     with SessionLocal() as session:

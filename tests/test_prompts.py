@@ -62,7 +62,7 @@ def test_system_instructions_preserve_prompt_version_and_grounding_rules() -> No
     )
     assert "Do not create or alter citations" in GROUNDING_SYSTEM_INSTRUCTION
     assert "Never include" in GROUNDING_SYSTEM_INSTRUCTION
-    assert "Start a supported response with \"The answer is\"." in chat_prompt(
+    assert "The answer is" not in chat_prompt(
         "context", "", "question"
     )
     assert REFUSAL_MESSAGE in GROUNDING_SYSTEM_INSTRUCTION

@@ -114,17 +114,36 @@ def test_stream_yields_only_text_chunks_without_buffering(
     client = GeminiClient(api_key="test-api-key")
     tokens = client.stream(
         contents="human prompt",
-        config=types.GenerateContentConfig(system_instruction="system prompt"),
+        config=types.GenerateContentConfig(system_instruction="system prompt", max_output_tokens=512),
     )
 
     assert next(tokens).text == "first"
     assert len(model.stream_calls) == 1
+    assert model.stream_calls[0][1]["max_output_tokens"] == 512
     assert next(tokens).text == " second"
     with pytest.raises(StopIteration):
         next(tokens)
     messages = model.stream_calls[0][0]
     assert isinstance(messages[0], SystemMessage)
     assert isinstance(messages[1], HumanMessage)
+
+
+@pytest.mark.parametrize("metadata", [
+    {"finish_reason": "MAX_TOKENS"},
+    {"normalized_finish_reason": "length"},
+])
+def test_token_limit_does_not_complete_or_retry_a_partial_answer(monkeypatch, metadata):
+    model = FakeModel()
+    model.stream_chunks = [
+        SimpleNamespace(content="The average speed is"),
+        SimpleNamespace(content="", response_metadata=metadata),
+    ]
+    build_client(monkeypatch, model)
+    tokens = GeminiClient(api_key="test-api-key").stream(contents="prompt")
+    assert next(tokens).text == "The average speed is"
+    with pytest.raises(GeminiAPIError, match="length limit"):
+        next(tokens)
+    assert len(model.stream_calls) == 1
 
 
 def test_stream_does_not_retry_after_emitting_text(

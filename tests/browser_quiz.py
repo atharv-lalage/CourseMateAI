@@ -16,6 +16,7 @@ QUESTIONS = [
     dict(question="Which color bends more when white light passes through a prism?",
          question_type="multiple_choice", options=["Red", "Violet", "Yellow", "Green"],
          correct_answer="Violet", explanation="Violet light has the shorter wavelength.",
+         topic="Refraction", common_mistake="Compare how strongly the colours bend.",
          difficulty="easy", source_pages=[1]),
     dict(question="What is the name of the process that separates white light into its component colors?",
          question_type="short_answer", options=[], correct_answer="Dispersion",
@@ -69,7 +70,7 @@ def run():
             for width, height in [(1366, 850), (768, 1024), (844, 390), (390, 844), (320, 658)]:
                 page.set_viewport_size({"width": width, "height": height})
                 assert page.evaluate("""() => [document.documentElement, ...document.querySelectorAll(
-                    '.workspace,.quiz-panel,.quiz-question,.quiz-option,.quiz-progress,.deck-setup,.quiz-feedback'
+                    '.workspace,.quiz-panel,.quiz-question,.quiz-option,.quiz-progress,.deck-setup,.quiz-feedback,.quiz-review'
                 )].every(el => el.scrollWidth <= el.clientWidth + 1)"""), (label, width)
                 if os.getenv("QUIZ_SCREENSHOTS") and width in (320, 1366):
                     page.screenshot(path=f".pytest_cache/quiz-{label}-{width}.png")
@@ -104,6 +105,29 @@ def run():
         button("Retry").click()
         expect(page.get_by_text("0 of 3", exact=True)).to_be_visible()
         expect(page.locator(".quiz-question").first).to_be_in_viewport()
+        page.get_by_role("radio", name="Red", exact=True).check()
+        page.locator("textarea").fill("Dispersion.")
+        button("Submit quiz").click()
+        expect(page.locator(".quiz-review")).to_contain_text("1 correct · 1 incorrect · 1 skipped")
+        expect(page.locator(".quiz-review")).to_contain_text("Refraction")
+        expect(page.locator(".quiz-feedback").first).to_contain_text("Compare how strongly")
+        expect(page.locator(".quiz-wrong")).to_have_count(1)
+        button("Retry missed (2)").click()
+        expect(page.locator(".quiz-question")).to_have_count(2)
+        expect(page.locator(".quiz-feedback")).to_have_count(0)
+        expect(page.locator(".quiz-right")).to_have_count(0)
+        expect(page.locator(".quiz-question input:checked")).to_have_count(0)
+        check_layout("practice")
+        page.get_by_role("radio", name="Violet").check()
+        button("Submit quiz").click()
+        expect(page.get_by_text("Score: 1/2")).to_be_visible()
+        button("Retry missed (1)").click()
+        page.get_by_role("radio", name="From the normal").check()
+        button("Submit quiz").click()
+        expect(page.get_by_text("Score: 1/1")).to_be_visible()
+        button("Full quiz").click()
+        expect(page.get_by_text("0 of 3", exact=True)).to_be_visible()
+        assert len(assets) == 1
         button("New quiz").click()
         button("Cancel").click()
         button("New quiz").click()

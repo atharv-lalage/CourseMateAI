@@ -102,6 +102,12 @@ body {
   font-weight: 700;
 }
 .shell .upload-button:hover, .shell .primary-button:hover { background: #ffe485; }
+.pdf-upload small { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.sidebar .upload-button { width: 100%; }
+.sidebar .pdf-upload { text-align: center; }
+.welcome-banner .pdf-upload small { color: var(--ink); }
+.library-title .pdf-upload button { margin-left: auto; }
+.library-title .pdf-upload small { margin-top: 0; }
 .library-scroll { flex: 1; overflow: auto; padding: 0 4px 24px; margin: 0 -4px; }
 .shell .sidebar-section-label, .eyebrow {
   font: 700 11px "DM Sans", Arial, sans-serif;
@@ -112,6 +118,31 @@ body {
 .sidebar-section-label span { background: var(--paper); padding: 3px 7px; border-radius: 7px; }
 .shell .empty-sidebar { font-size: 13px; color: var(--muted); padding: 6px; }
 .document-row, .conversation-row { gap: 2px; margin-bottom: 5px; }
+.document-group + .document-group { margin-top: 10px; }
+.document-chats { margin: 0 0 12px 18px; border-left: 2px solid var(--edge); padding-left: 8px; }
+.document-chats:has(.selected) { border-color: #e7be33; }
+.document-chats summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.document-chats summary::-webkit-details-marker { display: none; }
+.document-chats summary:hover { background: #edf3f4; }
+.document-chats:not([open]) summary svg { transform: rotate(-90deg); }
+.document-chats summary span { background: var(--paper); border-radius: 6px; padding: 2px 6px; }
+.sidebar .document-chats .conversation-item { font-size: 13px; padding: 8px; gap: 7px; }
+.document-chats .conversation-row { margin-bottom: 2px; }
+.sidebar .conversation-item small { margin-top: 2px; }
+@media (pointer: coarse) {
+  .document-chats summary { min-height: 44px; }
+}
 .shell .document-item, .shell .conversation-item { flex: 1; min-width: 0; padding: 10px; text-align: left; }
 .sidebar button:hover:not(.upload-button), .shell .doc-icon:hover { background: #edf3f4; }
 .document-item span, .conversation-item span, .note-grid span, .document-header div, .pdf-side-header div { min-width: 0; }
@@ -121,7 +152,28 @@ body {
 .sidebar small, .note-grid small, .document-header span {
   display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 400;
 }
-.shell .item-delete-button { justify-content: center; width: 36px; height: 40px; color: var(--muted); }
+.shell .item-delete-button, .shell .rename-button { justify-content: center; width: 36px; height: 40px; color: var(--muted); }
+.rename-chat {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  background: #fff9df;
+  border-radius: 10px;
+}
+.rename-chat input, .rename-chat small { grid-column: 1 / -1; }
+.rename-chat input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  color: var(--ink);
+  border: 1px solid #a9bec8;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+}
+.sidebar .rename-chat small { color: #972f23; }
+.sidebar .rename-chat button { padding: 6px; min-height: 40px; justify-content: center; font-size: 13px; }
 .sidebar .item-delete-button:hover { color: #a33024; background: #fff2ee; }
 .version-list { padding-left: 24px; }
 .shell .version-item { padding: 6px 9px; font-size: 12px; }
