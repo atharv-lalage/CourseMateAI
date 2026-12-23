@@ -26,11 +26,12 @@ test("visitor tracking requires consent on the production origin", () => {
   applyChoice("allow");
   assert.equal(scripts.length, 1);
   assert.equal(scripts[0].src, "https://www.googletagmanager.com/gtag/js?id=G-4QC9VM3TQM");
-  const [, config, event] = window.dataLayer;
+  const [, config] = window.dataLayer;
+  assert.equal(config[0], "config");
+  assert.equal(config[1], "G-4QC9VM3TQM");
   assert.equal(config[2].page_referrer, "https://www.linkedin.com/");
-  assert.equal(config[2].send_page_view, false);
-  assert.equal(event[1], "page_view");
-  assert.equal(window.dataLayer.length, 3);
+  assert.equal(config[2].send_page_view, undefined);
+  assert.equal(window.dataLayer.length, 2);
   assert.doesNotMatch(JSON.stringify(window.dataLayer), /private/);
   cookies.length = 0;
   applyChoice("deny");

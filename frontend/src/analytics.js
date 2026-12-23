@@ -35,6 +35,7 @@ export function applyChoice(choice) {
     const source = new URL(document.referrer);
     if (source.protocol === "https:" && source.origin !== origin) referrer = source.origin + "/";
   } catch { /* Direct visit */ }
+  // Let the Google tag send its own page view. A separate event doubled live counts.
   gtag("config", id, {
     page_location: origin + "/",
     page_title: "CourseMate AI",
@@ -42,9 +43,7 @@ export function applyChoice(choice) {
     cookie_domain: "none",
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
-    send_page_view: false,
   });
-  gtag("event", "page_view", { send_to: id });
   const tag = document.createElement("script");
   tag.async = true;
   tag.referrerPolicy = "no-referrer";
