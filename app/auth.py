@@ -318,7 +318,11 @@ async def protect(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; object-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:"
+        "script-src 'self' https://www.googletagmanager.com; "
+        "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com "
+        "https://*.googletagmanager.com; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: "
+        "https://*.google-analytics.com https://*.googletagmanager.com"
     )
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store"
