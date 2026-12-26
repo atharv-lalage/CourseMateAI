@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnalyticsSettings } from "./Analytics.jsx";
 import { BookOpen, FileText, Layers, LayoutDashboard, ArrowUpRight, LogOut, Plus, FolderOpen, MessageCircle, RefreshCw, Sparkles, Trash2, Upload, WandSparkles, ClipboardCheck, Eye, X, PanelLeftClose, PanelLeftOpen, ChevronDown, Pencil } from "lucide-react";
 import tutor from "./tutor.svg";
 import QuizPanel from "./QuizPanel";
@@ -593,7 +592,6 @@ function App({ account, onLogout }) {
           );
         })}
       </div>
-      <AnalyticsSettings />
       <div className="sidebar-footer"><span className="profile-initial">{account.email?.[0]?.toUpperCase() || "C"}</span><span>{account.email}</span></div>
     </>
   );

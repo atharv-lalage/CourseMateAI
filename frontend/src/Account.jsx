@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { AnalyticsSettings } from "./Analytics.jsx";
 import { ArrowRight, BookOpen, Eye, EyeOff, KeyRound, LockKeyhole, Mail } from "lucide-react";
 import tutor from "./tutor.svg";
 import App from "./App";
@@ -187,7 +186,6 @@ export default function Account() {
                 </button>
               </div>
             </form>}
-          <AnalyticsSettings />
         </section>
       </div>
     </main>
