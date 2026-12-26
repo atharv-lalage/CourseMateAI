@@ -1,161 +1,138 @@
 <div align="center">
 
-# ✦ CourseMate AI
+# CourseMate AI
 
-### Your AI-powered study workspace.
+**Study a PDF, check the sources, and practice what you missed.**
 
-[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL_%2B_pgvector-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Gemini](https://img.shields.io/badge/Powered_by-Google_Gemini-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
+[Open the live app](https://coursemate-ai-lm9h.onrender.com/) · [Sample PDF](docs/showcase/Optics.pdf) · [Run locally](#run-locally) · [API reference](#api-reference)
 
-`React` · `FastAPI` · `Gemini` · `pgvector` · `RAG`
+React 18 · Python · FastAPI · LangChain · Gemini · PostgreSQL · pgvector
 
 </div>
 
-> A personal project exploring how AI can make study notes more useful—without
-> turning them into a black box.
+CourseMate AI turns a student's own lecture notes into a study session. Ask a question, follow the answer back to the PDF, then use flashcards and quizzes to find gaps in your understanding. Each conversation stays linked to the version you studied, even after you upload revised notes.
 
-Upload a PDF, open it beside your workspace, and use the same version of your
-notes to chat, summarize, revise with flashcards, and test yourself. CourseMate AI
-uses Retrieval-Augmented Generation (RAG), so answers are built from relevant
-passages in your document instead of relying only on the model's general
-knowledge.
+<p align="center">
+  <img src="docs/showcase/tutor.png" width="32%" alt="Tutor Mode explaining reflection and refraction with a source link" />
+  <img src="docs/showcase/flashcard.png" width="32%" alt="Flashcard asking what happens when light enters glass at an angle" />
+  <img src="docs/showcase/quiz-review.png" width="32%" alt="Quiz feedback explaining why a mirror is an example of reflection" />
+</p>
 
-## ✨ What you can do
+## Try a study session
 
-| | Study mode | What it does |
-|---|---|---|
-| 💬 | **Grounded chat** | Ask questions and receive streamed answers with page-level sources. |
-| 📝 | **PDF reader** | Keep the exact selected or conversation-pinned PDF open while studying. |
-| ✨ | **Smart summary** | Turn notes into a structured overview, key topics, and study tips. |
-| 🃏 | **Flashcards** | Generate reusable question-and-answer cards with difficulty labels. |
-| ✅ | **Quiz mode** | Create mixed question quizzes, submit answers, and score them locally. |
-| 🕰️ | **Versioned notes** | Upload a revision without rewriting an existing conversation's source material. |
+1. Open the [live demo](https://coursemate-ai-lm9h.onrender.com/) and register with an email and an 8–128 character password. No invitation is required. The free Render instance may take a moment to wake up.
+2. Download [the two-page optics handout](docs/showcase/Optics.pdf) and upload it with **Upload PDF**.
+3. In **Tutor Mode**, ask *How do reflection and refraction differ?* Open **Sources** to compare the explanation with the original pages.
+4. Follow up with *Why does a straw look bent in water?* Check the worked example on page 2.
+5. Generate a quiz, submit your answers, and review the explanations. Try the missed questions again.
 
-<br />
+> Use non-sensitive notes. CourseMate stores PDFs and study history in PostgreSQL and sends extracted text and questions to Gemini. Check generated answers against the cited pages.
 
-```text
-  📄 Upload a PDF  ──►  ✂️ Extract + chunk  ──►  🧠 Embed + store
-                                                        │
-                                                        ▼
-  💬 Chat  ◄────────  🔎 Retrieve the right passages  ◄─┘
-       │
-       └──►  📌 Stream answer + page citations
-```
+## Study tools
 
-## 🧠 The idea behind CourseMate AI
+| Tool | How students use it |
+| --- | --- |
+| Chat and PDF reader | Read the PDF alongside streamed answers. Conversations appear under their PDF, get titles from the first question, and can be renamed. |
+| Summary | Start with an overview, review key concepts and examples, then answer self-check questions before revealing the answers. |
+| Flashcards | Generate 3–15 cards, reveal answers, rate recall, and repeat just the cards marked for review. |
+| Quizzes | Mix multiple-choice and short-answer questions. See explanations, revisit mistakes, and retry a saved quiz. FastAPI scores the answers without another model call. |
 
-Generic chatbots can sound confident even when the answer is not in your
-material. CourseMate AI keeps the study session tied to a concrete document version:
+### Four ways to ask a question
 
-- **Evidence first.** It retrieves relevant, page-aware chunks before it asks
-  Gemini to answer.
-- **Version-safe conversations.** An older chat stays pinned to its original
-  PDF version, even if you upload an updated file later.
-- **Honest fallback.** If retrieval cannot find enough evidence, it returns a
-  clear refusal rather than inventing an answer.
-- **Persistent by design.** Documents, embeddings, conversations, citations,
-  and generated study assets survive restarts in PostgreSQL.
+| Chat mode | Example prompt |
+| --- | --- |
+| **Tutor Mode** · default | Explain the law of reflection step by step using the mirror example. |
+| **Quick Answer** | What is the normal in a ray diagram? |
+| **Exam Mode** | Compare reflection and refraction for a four-mark answer. |
+| **Revision Mode** | Give me the key rules and test me on common mistakes. |
 
-## 🏗️ Architecture
+## Architecture
+
+The production Docker image serves the Vite-built React app and FastAPI on one origin. FastAPI handles authentication, PDF processing, retrieval and generation. SQLAlchemy connects to PostgreSQL on Neon, where pgvector stores embeddings and Alembic manages schema changes.
 
 ```mermaid
-flowchart LR
-    UI["⚛️ React study workspace"]
-    API["⚡ FastAPI"]
-    INGEST["📄 PDF ingestion"]
-    RETRIEVE["🔎 Retrieval"]
-    GEN["✨ Grounded generation"]
-    DB[("🗃️ PostgreSQL + pgvector")]
-    GEMINI[("Google Gemini")]
-
-    UI <-->|REST + streamed text| API
-    API --> INGEST --> DB
-    API --> RETRIEVE --> DB
-    API --> GEN
-    RETRIEVE --> GEMINI
-    GEN --> GEMINI
+flowchart TD
+    UI["React workspace"] -->|"PDF, question or study request"| API["FastAPI · session and ownership checks"]
+    API -->|"Upload"| PDF["LangChain · PDF loading and chunking"]
+    PDF -->|"Passages"| EMB["Gemini embeddings"]
+    EMB -->|"Document vectors"| DB[("PostgreSQL + pgvector")]
+    PDF -->|"PDF, versions and text"| DB
+    API -->|"Chat"| R["Version-scoped retrieval"]
+    R <-->|"Question and query vector"| EMB
+    R <-->|"Vector search and neighboring text"| DB
+    R -->|"Evidence and history"| GEN["LangChain · Gemini generation"]
+    API -->|"Study tools · sampled passages"| GEN
+    GEN -->|"Answer or structured output"| API
+    API <-->|"Sessions, chats, sources and study sets"| DB
+    API -->|"Streamed text or JSON"| UI
 ```
 
-<details>
-<summary><b>See the flow in detail</b></summary>
+### Where LangChain fits
 
-### 1. Index the notes
+CourseMate uses **LangChain** to process PDFs, connect to Gemini and turn model responses into study materials. CourseMate's own retrieval code selects the PDF version, ranks passages and assembles citations.
 
-The API validates the PDF, hashes it with SHA-256, extracts page text with
-LangChain's `PyMuPDFLoader`, and splits it into overlapping, page-aware chunks.
-Each chunk receives a Gemini embedding and is stored in PostgreSQL through
-pgvector. The PDF preview endpoint continues to use PyMuPDF directly.
+| Stage | LangChain components | Role in CourseMate |
+| --- | --- | --- |
+| [PDF ingestion](app/ingestion/) | `PyMuPDFLoader`, `RecursiveCharacterTextSplitter` | Extract text and split each page into overlapping passages so answers can cite the original page. |
+| [Embeddings](app/retrieval/embeddings.py) | `GoogleGenerativeAIEmbeddings` | Embed passages and questions with distinct document and query task types for similarity search in pgvector. |
+| [Chat](app/generation/) | `PromptTemplate`, `ChatGoogleGenerativeAI` | Format prompts for the selected learning mode and stream Gemini's answer. |
+| [Study tools](app/services/) | `ChatPromptTemplate`, `PydanticOutputParser` | Chain the prompt, model and parser to validate summaries, flashcards and quizzes before saving them. |
 
-### 2. Preserve the context
+### How retrieval-augmented generation (RAG) works
 
-CourseMate AI separates a logical document from its immutable versions. Identical
-uploads reuse the existing version. Changed content becomes a new current
-version, while existing conversations keep their original scope.
+1. **Index once.** The server hashes the PDF with SHA-256 and checks for an identical upload in the account. For a new version, it stores each chunk with its embedding and page number.
+2. **Find evidence.** For follow-up questions, the service can use chat history to clarify the query. It searches within the conversation's PDF version using cosine similarity, lexical matches and neighboring chunks.
+3. **Answer and cite.** The API streams text and supplies page references in response headers. When retrieval finds too little evidence, the app can say so. It saves the completed answer and its source references with the conversation.
+4. **Build revision material.** Summaries, flashcards and quizzes sample up to 20 passages across the selected version. The backend validates structured output before saving it. Sampling keeps prompts bounded and can miss details in long documents.
 
-### 3. Answer with sources
+### Engineering decisions
 
-For a question, CourseMate AI loads the conversation history, rewrites follow-ups
-when needed, retrieves version-scoped candidates, enriches results with lexical
-matches and nearby chunks, then streams a grounded Gemini response. The answer
-and its source snapshot are saved when the stream completes.
+| Problem | Implementation and trade-off |
+| --- | --- |
+| A revised PDF could invalidate earlier citations. | A logical document has immutable versions. Existing conversations stay pinned to the original version. Keeping older PDFs uses additional storage. |
+| A model failure midway through a reply could duplicate text. | Generation retries are bounded to three attempts and stop once visible text has streamed. For certain temporary failures or invalid output, flashcards can fall back to excerpts from the PDF. |
+| One user could consume the shared AI allowance. | PostgreSQL persists daily request counters across restarts. Short-term throttling runs in memory, so scaling to multiple workers would require shared rate limits. |
+| Students need feedback without waiting for another AI response. | The server scores submitted answers against the supplied quiz key. This supports self-study. A graded exam would require a server-held answer key and attempt records. |
 
-### 4. Build study material
+## Run locally
 
-Summary, flashcard, and quiz requests use page-labelled text from the selected
-version. Their structured payloads are validated before being saved as reusable
-learning assets.
+### Docker Compose
 
-</details>
+Install Docker with Compose and obtain a Gemini API key with access to the configured generation and embedding models.
 
-## 🧰 Stack
+```bash
+git clone https://github.com/atharv-lalage/CourseMateAI.git
+cd CourseMateAI
+cp -n .env.example .env
+```
 
-| Layer | Tools |
-|---|---|
-| **Frontend** | React 18, Vite, Lucide React |
-| **Backend** | Python, FastAPI, Uvicorn, Pydantic |
-| **AI** | Gemini `gemini-3.5-flash-lite` for generation, `gemini-embedding-001` for embeddings |
-| **Search** | pgvector cosine search, lexical matching, neighbor expansion |
-| **Document processing** | LangChain `PyMuPDFLoader`, PyMuPDF previews, LangChain text splitters, prompt templates, Pydantic output parser |
-| **Persistence** | PostgreSQL 16, SQLAlchemy, Alembic |
-| **Local development** | Docker, Docker Compose, Pytest |
-
-## 🚀 Get running
-
-### Run the full stack
-
-See [the free deployment guide](docs/free-deployment.md) for Render and Neon.
-Signup is open by default. Set `REQUIRE_INVITE=true` and supply a private
-`INVITE_CODE` of at least 24 characters to restrict signup later. Back up existing
-data before upgrading. Older unclaimed documents remain hidden.
+In PowerShell, use `if (!(Test-Path .env)) { Copy-Item .env.example .env }` for the last step. Set `GEMINI_API_KEY` in `.env`. Leave `DATABASE_URL` unset to use the bundled PostgreSQL 16 database.
 
 ```bash
 docker compose up --build
 ```
 
-Before the first run, create `.env` from `.env.example` and set your
-`GEMINI_API_KEY`. Once configured, the command above builds and starts the
-frontend, API, and PostgreSQL database together.
+Open [the workspace](http://localhost:5173) and check [API health](http://localhost:8000/api/health). The API container runs Alembic migrations on startup. Vite proxies `/api` to the backend.
 
-Open the workspace at [localhost:5173](http://localhost:5173), choose **Create an account**, register with email and a password of at least 8 characters, then upload a
-text-based PDF and start studying. API health is available at
-[localhost:8000/api/health](http://localhost:8000/api/health).
+<details>
+<summary><strong>Run Python and Vite directly, with local PostgreSQL or Neon</strong></summary>
 
-### Running without the full stack
+Use Python 3.13 and Node.js 22 to match the Docker build. Start in the repository root with `.env` configured.
 
 ```bash
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements-test.txt
-
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-test.txt
 docker compose up -d db
 alembic upgrade head
 uvicorn app.api:app --reload
 ```
 
-In a second terminal:
+On Windows, activate the environment with `.\.venv\Scripts\Activate.ps1`. Wait for the database to be healthy before running Alembic.
+
+For Neon, skip `docker compose up -d db` and set `DATABASE_URL` to a direct TLS connection string for a **separate development database** before running migrations. The database role must be able to enable `vector`. Back up existing data before upgrading.
+
+In a second terminal, start the frontend.
 
 ```bash
 cd frontend
@@ -163,90 +140,113 @@ npm ci
 npm run dev
 ```
 
-### Configuration
+</details>
 
-Start with the supplied `.env.example`. The most useful tuning knobs are:
+<details>
+<summary><strong>Configuration and operating limits</strong></summary>
 
-```dotenv
-GEMINI_API_KEY=your_api_key_here
-CHAT_MODEL=gemini-3.5-flash-lite
-EMBED_MODEL=gemini-embedding-001
-CHUNK_SIZE=800
-CHUNK_OVERLAP=200
-RETRIEVAL_CANDIDATE_K=16
-RETRIEVAL_TOP_K=6
-RETRIEVAL_SIMILARITY_THRESHOLD=0.35
-RETRIEVAL_NEIGHBOR_WINDOW=1
+Use [the environment template](.env.example) as a starting point. Keep credentials on the server and out of Git.
+
+| Setting | Default or purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Required for indexing and generation |
+| `CHAT_MODEL` / `EMBED_MODEL` | `gemini-3.5-flash-lite` / `gemini-embedding-001` |
+| `DATABASE_URL` | Local database and user `coursemate_ai` on port 5432. Compose uses host `db` and direct Python runs use `localhost`. |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | 800 / 200 characters |
+| `RETRIEVAL_CANDIDATE_K` / `RETRIEVAL_TOP_K` | 16 candidates / 6 top results |
+| `RETRIEVAL_SIMILARITY_THRESHOLD` / `RETRIEVAL_NEIGHBOR_WINDOW` | 0.35 / 1 |
+| `MAX_FILE_SIZE_MB` / `MAX_CHUNKS` | 5 MiB / 150 chunks per upload |
+| `REQUIRE_INVITE` / `INVITE_CODE` | Open by default. For restricted signup, enable invitations and provide a private code of at least 24 characters. |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Configure both to enable email verification and password recovery. |
+
+- **PDFs** must contain extractable text. The loader also enforces 100 pages and 120,000 extracted characters. A dense PDF can hit the chunk limit first. Split large files into sections. Scanned PDFs need OCR before upload.
+- **AI requests** are capped at 50 per account and 200 across the app per UTC day. Uploads count, failed attempts can count, and one request can make several Gemini calls. Provider quotas apply separately.
+- **Existing Docker volumes** retain their original credentials. Changing Compose defaults does not migrate a database. Preserve the volume and configure the correct connection string before upgrading.
+
+</details>
+
+## API reference
+
+All paths below start with `/api`. Send `X-CourseMate: 1` on every write, including signup and login. Keep the session cookie for protected routes. Passwords are hashed with Argon2id. The HttpOnly, SameSite=Strict session expires after 12 hours, on logout or on the next login.
+
+<details>
+<summary><strong>Routes, identifiers and request examples</strong></summary>
+
+| Action | Method and path |
+| --- | --- |
+| Check process health | `GET /health` |
+| Register, sign in or sign out | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout` |
+| Read session or recover access | `GET /auth/me`, `POST /auth/forgot`, `POST /auth/reset` |
+| Upload or list PDFs | `POST /documents` with multipart field `file`, `GET /documents` |
+| List versions or study sets | `GET /documents/{document_id}/versions`, `GET /documents/{document_id}/assets` |
+| Read the PDF | `GET /document-versions/{version_id}/file` |
+| Create or list chats | `POST /conversations`, `GET /conversations` |
+| Read, rename or delete a chat | `GET`, `PATCH` or `DELETE /conversations/{chat_id}` |
+| Stream an answer | `POST /conversations/{chat_id}/messages` |
+| Generate a study set | `POST /documents/{version_id}/summary`, `POST /documents/{version_id}/flashcards`, `POST /documents/{version_id}/quiz` |
+| Score an attempt | `POST /documents/{version_id}/quiz/score` |
+| Delete a document and all its versions and chats | `DELETE /documents/{document_id}` |
+
+An upload returns two IDs. `document_id` identifies the document across revisions. `id` identifies the uploaded version. To start a chat, send the version ID to `POST /api/conversations`.
+
+```json
+{ "document_version_id": "<upload.id>" }
 ```
 
-The default local PostgreSQL database is now `coursemate_ai`, with the
-`coursemate_ai` user. Existing installations keep the database and credentials
-already stored in their PostgreSQL volume; changing Compose environment values
-does not migrate that data or update the initialized cluster. Back up existing
-data and migrate it to the new role/database, or deliberately configure a
-fresh local database before switching. To keep an existing local database
-temporarily, set `DATABASE_URL` in `.env` to its existing connection URL;
-Compose uses that override while retaining the new defaults for fresh setups.
-Do not remove the PostgreSQL volume as a shortcut.
+Use the returned conversation ID in both the URL and the body of `POST /api/conversations/{chat_id}/messages`.
 
-## 🗂️ Project map
-
-```text
-CourseMate-AI/
-├── app/
-│   ├── api.py              # Routes, validation, streaming responses
-│   ├── ingestion/          # PDF loading and chunking
-│   ├── retrieval/          # Embeddings, pgvector, ranking
-│   ├── generation/         # Gemini client, prompts, answer service
-│   └── services/           # Summary, flashcard, and quiz use cases
-├── frontend/src/           # React workspace, API client, styling
-├── alembic/                # PostgreSQL schema migrations
-├── tests/                  # Backend test suite
-├── evaluation/             # Question set and chunking experiments
-├── TECHNICAL_DOCS.md       # Full technical reference
-└── docs/                   # Requirements and design notes
+```json
+{
+  "conversation_id": "<chat_id>",
+  "question": "Why does a straw look bent in water?",
+  "mode": "tutor"
+}
 ```
 
-## 🔌 API at a glance
+Modes are `tutor`, `quick`, `exam` and `revision`. Read the response as streamed plain text. Parse `X-Citations` as JSON and use `X-Conversation-Id` to associate the response with the chat. Rename a conversation with `PATCH` and a JSON body such as `{"title":"Light in water"}`.
 
-All routes begin with `/api`.
+</details>
 
-| Action | Route |
-|---|---|
-| Upload a PDF | `POST /documents` |
-| Browse documents and versions | `GET /documents`, `GET /documents/{id}/versions` |
-| Open an exact PDF version | `GET /document-versions/{id}/file` |
-| Start or restore a chat | `POST /conversations`, `GET /conversations/{id}` |
-| Stream a response | `POST /conversations/{id}/messages` |
-| Create study assets | `POST /documents/{id}/summary`, `/flashcards`, `/quiz` |
-| Score a quiz | `POST /documents/{id}/quiz/score` |
+## Testing and deployment
 
-## 🧪 Verify it
+Run the backend tests from the repository root in the activated Python environment. Build the frontend before running browser checks.
 
 ```bash
-./venv/bin/pytest -q
-
-cd frontend
-npm run build
+python -m pytest -q
+npm --prefix frontend ci
+npm --prefix frontend run build
 ```
 
-## 📚 More detail
+<details>
+<summary><strong>Browser tests and live Gemini checks</strong></summary>
 
-- [Technical documentation](TECHNICAL_DOCS.md) — architecture, RAG pipeline,
-  persistence model, API behavior, and design decisions.
-- [Requirements and design](docs/requirements-and-design.md) — scope,
-  requirements, data model, and evaluation plan.
-- [Interview Q&A](CourseMate_AI_Interview_QA.md) — project discussion notes.
+The browser tests use Playwright and default to installed Microsoft Edge. Set `E2E_BROWSER=chrome` to use installed Chrome. The following tests use fixtures or a local test outbox.
 
-## ⚠️ Project scope
+```bash
+python -m pip install playwright
+python -m tests.browser_sidebar
+python -m tests.browser_chat
+python -m tests.browser_flashcards
+python -m tests.browser_quiz
+python -m tests.browser_mail
+```
 
-CourseMate AI supports private accounts with open signup. Each login replaces the
-previous session. Optional email verification and recovery use Resend. OCR, sharing and production
-monitoring are outside the current scope. Keep API keys in `.env`, never commit secrets, and verify any
-generated answer against its cited PDF page.
+The optional [end-to-end test](tests/browser_smoke.py) uses real Gemini calls and creates test data. Run it only against a disposable database with open registration, a built frontend and the app served at `http://127.0.0.1:18086`. Check provider quotas first.
 
-<div align="center">
+</details>
 
-Built for the very relatable problem of having notes everywhere and time nowhere. 📚
+**Hosting.** The [Render blueprint](render.yaml) selects the Free web service and disables automatic deploys. After pushing to GitHub, deploy the intended commit manually. The [Dockerfile](Dockerfile) builds React, applies migrations and starts Uvicorn. Check [production health](https://coursemate-ai-lm9h.onrender.com/api/health) and test an upload separately. Health checks alone do not exercise PostgreSQL or Gemini.
 
-</div>
+See the [Render and Neon setup guide](docs/free-deployment.md) for environment variables and release checks. Free tiers have usage limits. Monitor database storage, transfer and model quotas before sharing a demo widely.
+
+## Explore the code
+
+| Area | Start here |
+| --- | --- |
+| Workspace and API client | [React workspace](frontend/src/App.jsx) · [Request and streaming client](frontend/src/api.js) |
+| Backend and accounts | [FastAPI routes](app/api.py) · [Authentication and limits](app/auth.py) |
+| Document pipeline | [Ingestion](app/ingestion/) · [Retrieval](app/retrieval/) · [Persistence](app/repositories.py) |
+| Learning features | [Generation](app/generation/) · [Study services](app/services/) · [Evaluation](evaluation/) |
+| Design notes | [Architecture](TECHNICAL_DOCS.md) · [Requirements](docs/requirements-and-design.md) · [Interview Q&A](CourseMate_AI_Interview_QA.md) |
+
+**Future work** includes OCR for scanned notes, spaced repetition across study sessions, and retrieval evaluation on a wider range of courses.
