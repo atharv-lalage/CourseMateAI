@@ -21,7 +21,7 @@ CourseMate AI turns a student's own lecture notes into a study session. Ask a qu
 ## Try a study session
 
 1. Open the [live demo](https://coursemate-ai-lm9h.onrender.com/) and register with an email and an 8–128 character password. No invitation is required. The free Render instance may take a moment to wake up.
-2. Download [the two-page optics handout](docs/showcase/Optics.pdf) and upload it with **Upload PDF**.
+2. [Download the two-page optics handout](https://raw.githubusercontent.com/atharv-lalage/CourseMateAI/main/docs/showcase/Optics.pdf) and upload it with **Upload PDF**.
 3. In **Tutor Mode**, ask *How do reflection and refraction differ?* Open **Sources** to compare the explanation with the original pages.
 4. Follow up with *Why does a straw look bent in water?* Check the worked example on page 2.
 5. Generate a quiz, submit your answers, and review the explanations. Try the missed questions again.
@@ -50,22 +50,7 @@ CourseMate AI turns a student's own lecture notes into a study session. Ask a qu
 
 The production Docker image serves the Vite-built React app and FastAPI on one origin. FastAPI handles authentication, PDF processing, retrieval and generation. SQLAlchemy connects to PostgreSQL on Neon, where pgvector stores embeddings and Alembic manages schema changes.
 
-```mermaid
-flowchart TD
-    UI["React workspace"] -->|"PDF, question or study request"| API["FastAPI · session and ownership checks"]
-    API -->|"Upload"| PDF["LangChain · PDF loading and chunking"]
-    PDF -->|"Passages"| EMB["Gemini embeddings"]
-    EMB -->|"Document vectors"| DB[("PostgreSQL + pgvector")]
-    PDF -->|"PDF, versions and text"| DB
-    API -->|"Chat"| R["Version-scoped retrieval"]
-    R <-->|"Question and query vector"| EMB
-    R <-->|"Vector search and neighboring text"| DB
-    R -->|"Evidence and history"| GEN["LangChain · Gemini generation"]
-    API -->|"Study tools · sampled passages"| GEN
-    GEN -->|"Answer or structured output"| API
-    API <-->|"Sessions, chats, sources and study sets"| DB
-    API -->|"Streamed text or JSON"| UI
-```
+![React and FastAPI connect PDF indexing, grounded chat and study tools to Gemini and PostgreSQL with pgvector](docs/showcase/architecture.svg)
 
 ### Where LangChain fits
 
